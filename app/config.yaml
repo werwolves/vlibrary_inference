@@ -2,7 +2,8 @@ server:
   port: 8082
 model:
   base_config:
-    base_address: "http://10.248.190.185:8123/api/v1/models"
+    # base_address: "http://10.248.190.185:8123/api/v1/models"
+    base_address: "http://127.0.0.1:8123/api/v1/models"
     suffix: "/predict"
     timeout: 60
   model_list:

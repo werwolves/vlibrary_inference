@@ -289,10 +289,15 @@ def test_ocr_spine_infer_single():
 def test_all():
     isShow = True
     taskid = "test-00000002"
-    test_pic_path = "test/test_pic/shelf_pic"
+    # test_pic_path = "test/test_pic/shelf_pic"
+    # test_pic_path = r"test/test_pic/sh-east/"
+    test_pic_path = r"test/test_pic/sh-east-test-only"
 
     for shelfCode in sorted(os.listdir(test_pic_path)):
         for layer in sorted(os.listdir(os.path.join(test_pic_path, shelfCode))):
+            if layer != "02":
+                continue
+            logger.info(f"======================shelfCode:{shelfCode},layer:{layer}")
             uuid_list = []
             cv_image_list = read_image_list(
                 os.path.join(test_pic_path, shelfCode, layer)
