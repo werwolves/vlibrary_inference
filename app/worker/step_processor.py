@@ -565,7 +565,7 @@ def ocr_spine_infer(
     callnodet_model = models.get_model("Callnodet")
     faiss_model = models.get_model("Faiss")
     for index, image in enumerate(book_spine_boxes_dict.values()):
-        det_res = callnodet_model(image)
+        det_res = callnodet_model(image)  # 报错
         logger.info(f"index:{index}, det_res:{det_res}")
         if det_res.get("callno") != "":
             callno_text_similar = faiss_model(

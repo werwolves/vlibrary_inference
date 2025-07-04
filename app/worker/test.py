@@ -335,6 +335,7 @@ def test_all():
                 isShow,
                 taskid,
             )
+            # 报错
             ocr_spine_boxes_dict = ocr_spine_infer(
                 crop_book_spine_boxes_dict,
                 shelfCode,

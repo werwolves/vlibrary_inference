@@ -301,18 +301,30 @@ def crop_book_spine_fixed(
             cropped_image: 裁剪出的书脊图像
     """
     cropped_images = []
+    cv_im_h, cv_im_w = cv_image.shape[:2]
+    
+    
+    
     for book_spine_box in book_spine_box_list:
         # 排序点位
-        book_spine_box = sort_corners(book_spine_box)
+        # book_spine_box = sort_corners(book_spine_box)
         # 计算宽高
         width = get_box_width(book_spine_box)
         height = get_box_height(book_spine_box)
         # 确保宽高正确
         if width > height:
-            # 如果高大于宽,说明是竖直的书脊,需要交换宽高
+            # 如果宽大于高,说明是横放的书脊,需要交换宽高
             width, height = height, width
             # box旋转90度
-
+            # center = np.mean(book_spine_box, axis=0).astype(np.int32)
+            # M = cv2.getRotationMatrix2D((center[0], center[1]), 90, 1)
+            # book_spine_box = cv2.transform(np.array([book_spine_box]), M)[0]
+            
+        tmp1 = np.linalg.norm(book_spine_box[0] - book_spine_box[1])   
+        tmp2 = np.linalg.norm(book_spine_box[1] - book_spine_box[2])  
+        if tmp1 > tmp2:
+            book_spine_box = np.array( [book_spine_box[1], book_spine_box[2], book_spine_box[3],book_spine_box[0] ] )
+            
             # 增加边距
         height += 100
         # 计算透视变换矩阵
@@ -324,7 +336,36 @@ def crop_book_spine_fixed(
         # 执行透视变换
         warped = cv2.warpPerspective(cv_image, M, (int(width), int(height)))
         # 将裁剪出的图像添加到列表中
-        cropped_images.append(warped)
+        cropped_images.append(warped) 
+        
+        
+        
+        
+        
+        ## ------------------------- 老式切图，存在问题 ------------------------
+        # # 排序点位
+        # book_spine_box = sort_corners(book_spine_box)
+        # # 计算宽高
+        # width = get_box_width(book_spine_box)
+        # height = get_box_height(book_spine_box)
+        # # 确保宽高正确
+        # if width > height:
+        #     # 如果高大于宽,说明是竖直的书脊,需要交换宽高
+        #     width, height = height, width
+        #     # box旋转90度
+
+        #     # 增加边距
+        # height += 100
+        # # 计算透视变换矩阵
+        # dst_pts = np.array(
+        #     [[0, 0], [width - 1, 0], [width - 1, height - 1], [0, height - 1]],
+        #     dtype="float32",
+        # )
+        # M = cv2.getPerspectiveTransform(book_spine_box.astype(np.float32), dst_pts)
+        # # 执行透视变换
+        # warped = cv2.warpPerspective(cv_image, M, (int(width), int(height)))
+        # # 将裁剪出的图像添加到列表中
+        # cropped_images.append(warped)
     return cropped_images
 
 
