@@ -1,0 +1,73 @@
+server:
+  port: 8082
+model:
+  base_config:
+    base_address: "http://10.248.190.224:8123/api/v1/models"
+    suffix: "/predict"
+    timeout: 60
+  model_list:
+    - OCR
+    - BookSpine
+    - Faiss
+    - Textsimi
+    - ShelfLocYolo
+    - CallNoLoc
+    - Xfeat
+    - Callnodet
+oss:
+  name: minio
+  accessKey: CUYpyZDAKgQYmD0ZGoqN
+  secretKey: 4UO3MYnWCjhVvkTR8ecIU322gUWOXWfGHJYJIXul
+  bucketName: test
+  endpoint: 10.248.190.125:9001
+  # endpoint: oss-minio:9000
+  fileExt: png,jpg,jpeg,pdf
+redis:
+  host: 10.248.190.224
+  # host: redis-baseline
+  port: 63790
+  database: 10
+global_var:
+  robot_pic:
+    width: 3840
+    height: 2160
+    rotationAngleRange: 30
+    level_1_cut: 2160
+    level_2_cut: 2160
+    level_3_cut: 2160
+    level_4_cut: 2160
+    level_5_cut: 2160
+    level_6_cut: 2160
+    rotate_line:
+      - '0105'
+      - '0106'
+      - '0107'
+      - '0108'
+      - '0109'
+      - '0110'
+      - '0111'
+      - '0112'
+      - '0113'
+      - '0114'
+      - '0115'
+      - '0116'
+      - '0117'
+      - '0118'
+      - '0119'
+      - '0120'
+      - '0307'
+      - '0308'
+      - '0309'
+      - '0310'
+      - '0311'
+      - '0312'
+      - '0313'
+      - '0314'
+      - '0315'
+      - '0316'
+      - '0317'
+  baseline:
+    address: 'http://10.248.190.224:8080'
+    feature_url: '/feature/get'
+    upload_result_url: '/robot/upload_robot_decode_result'
+    select_uid_url: '/feature/getByCallno?callno='

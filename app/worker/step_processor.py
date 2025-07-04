@@ -1,0 +1,782 @@
+import json
+import logging
+import os
+
+import cv2
+import numpy as np
+import requests
+
+# from app import oss_init
+from app import global_var, oss_init, server_utils
+from app.model_init import models
+from app.pojo.params_from_robot import ParamsFromRobot
+
+# from app.tools import common
+
+logger = logging.getLogger("uvicorn")
+
+
+def pre_process_taskinfo(
+    paramsFromRobot: ParamsFromRobot,
+    isMock: bool = False,
+) -> tuple[str, str, int, list[np.ndarray]]:
+    uniqueId = paramsFromRobot.uniqueId
+    shelfCode = paramsFromRobot.shelfCode
+    layer = paramsFromRobot.layer
+    cv_image_list = []
+    pictureVOs = sorted(paramsFromRobot.pictureVOs, key=lambda x: x.layerorder)
+    if isMock:
+        for pictureVO in pictureVOs:
+            cv_image = cv2.imread(pictureVO.url)
+            cv_image_list.append(cv_image)
+    else:
+        for pictureVO in pictureVOs:
+            cv_image = oss_init.oss.get_picture_from_oss(pictureVO.url)
+            cv_image_list.append(cv_image)
+    return uniqueId, shelfCode, layer, cv_image_list
+
+
+def pre_process_cv_image(
+    cv_image_list: list[np.ndarray],
+    shelfCode: str,
+    layer: int,
+    needCut: bool = False,
+    needRotate: bool = False,
+) -> list[np.ndarray]:
+    if needCut:
+        cut_height = global_var.globalVar.getCutHeight(layer)
+        for i in range(len(cv_image_list)):
+            if cut_height != cv_image_list[i].shape[0]:
+                cv_image_list[i][cut_height:2160, 0:3840] = (0, 0, 0)
+    if needRotate:
+        for i in range(len(cv_image_list)):
+            if shelfCode in global_var.globalVar.get_rotate_line() and layer in [
+                1,
+                2,
+                3,
+                4,
+            ]:
+                cv_image_list[i] = cv2.rotate(cv_image_list[i], cv2.ROTATE_90_CLOCKWISE)
+    return cv_image_list
+
+
+def shelf_loc_infer(
+    cv_image_list: list[np.ndarray],
+    shelfCode: str,
+    layer: int,
+    isShow: bool = False,
+    taskid: str = "test-00000000",
+) -> dict[str, np.ndarray]:
+    """
+    图书所在区域推理
+    input:
+        cv_image_list: 图片列表
+        shelfCode: 书架编码
+        layer: 层数
+        isShow: 是否存储运算结果
+        taskid: 任务id
+    output:
+        shelfLocInfer_area_dict: 图书所在区域字典
+    """
+    shelfLocInfer_area_dict: dict[str, np.ndarray] = {}
+    model = models.get_model("ShelfLocYolo")
+
+    logger.debug(f"开始处理 {len(cv_image_list)} 张图片的书架位置推理")
+
+    for index, image in enumerate(cv_image_list):
+        logger.debug(f"处理第 {index} 张图片")
+        # 模型推理
+        shelfLocData = model(image)
+        logger.debug(f"第 {index} 张图片推理得到 {len(shelfLocData)} 个结果")
+
+        # 处理推理结果
+        if len(shelfLocData) > 1:
+            logger.debug(f"第 {index} 张图片有多个推理结果，进行特殊处理")
+            if index == 0:
+                logger.debug("第一张图片，使用最后一个推理结果")
+                shelfLocInfer_area_dict[str(index)] = shelfLocData[-1]
+            elif index == len(cv_image_list) - 1:
+                logger.debug("最后一张图片，使用第一个推理结果")
+                shelfLocInfer_area_dict[str(index)] = shelfLocData[0]
+            else:
+                logger.debug("中间图片，合并第一个和最后一个推理结果")
+                shelfLocInfer_area_dict[str(index)] = server_utils.merge_boxes(
+                    shelfLocData[0], shelfLocData[-1]
+                )
+        elif len(shelfLocData) == 1:
+            logger.debug(f"第 {index} 张图片只有一个推理结果")
+            shelfLocInfer_area_dict[str(index)] = shelfLocData[0]
+        else:
+            logger.warning(f"第 {index} 张图片没有推理结果")
+            shelfLocInfer_area_dict[str(index)] = None
+
+    # 可视化处理结果
+    if isShow:
+        for index, image in enumerate(cv_image_list):
+            # 创建图像副本用于绘制
+            vis_image = image.copy()
+            # 绘制推理框
+            if shelfLocInfer_area_dict[str(index)] is not None:
+                cv2.polylines(
+                    vis_image,
+                    [np.int32(shelfLocInfer_area_dict[str(index)])],
+                    True,
+                    (0, 255, 0),  # 绿色
+                    2,  # 线宽
+                )
+            # 保存可视化结果
+            output_folder = f"test/test_pic_res/{taskid}/{shelfCode}/{layer}"
+            os.makedirs(output_folder, exist_ok=True)
+            output_path = f"{output_folder}/shelf_loc_infer_{index}.png"
+            cv2.imwrite(output_path, vis_image)
+            logger.debug(f"已保存第 {index} 张图片的可视化结果到: {output_path}")
+
+    logger.debug("书架位置推理完成")
+    return shelfLocInfer_area_dict
+
+
+def overlap_area_infer(
+    cv_image_list: list[np.ndarray],
+    shelfCode: str,
+    layer: int,
+    isShow: bool = False,
+    taskid: str = "test-00000000",
+) -> tuple[dict[str, np.ndarray], dict[str, np.ndarray]]:
+    """
+    重叠区域推理
+    input:
+        cv_image_list: 图片列表
+        shelfCode: 书架编码
+        layer: 层数
+        taskid: 任务id
+        isShow: 是否存储运算结果
+    output:
+        overlap_area_dict: 重叠区域字典
+        matrix_dict: 正向变换矩阵字典
+    """
+    not_overlap_area_dict: dict[str, np.ndarray] = {}
+    matrix_dict: dict[str, np.ndarray] = {}
+    xfeat_model = models.get_model("Xfeat")
+
+    logger.debug(f"开始处理 {len(cv_image_list)} 张图片的重叠区域推理")
+
+    for i in range(len(cv_image_list) - 1):
+        logger.debug(f"处理第 {i} 和第 {i + 1} 张图片的重叠区域")
+
+        # 模型推理
+        xfeat_result = xfeat_model([cv_image_list[i], cv_image_list[i + 1]])
+        box = xfeat_result["box"]
+        matrix = xfeat_result["matrix"]
+        angle = xfeat_result["angle"]
+
+        logger.debug(f"第 {i} 和第 {i + 1} 张图片的重叠角度为: {angle}")
+
+        if angle > 75 and angle < 105:
+            logger.debug("角度在有效范围内，保存重叠区域和变换矩阵")
+            not_overlap_area_dict[str(i + 1)] = box
+            matrix_dict[str(i + 1)] = matrix
+        else:
+            logger.warning(f"角度 {angle} 不在有效范围内(75-105)，跳过该重叠区域")
+            not_overlap_area_dict[str(i + 1)] = None
+            matrix_dict[str(i + 1)] = None
+            # 第一张图无重叠区域，结果为整张图片的四个角
+    not_overlap_area_dict["0"] = np.float32(
+        [[0, 0], [0, 2160], [3840, 2160], [3840, 0]]
+    ).reshape(-1, 1, 2)
+    # 可视化处理结果
+    if isShow:
+        for i in range(len(cv_image_list)):
+            if not_overlap_area_dict[str(i)] is not None:
+                # 创建图像副本用于绘制
+                vis_image = cv_image_list[i].copy()
+                # 绘制重叠区域
+                cv2.polylines(
+                    vis_image,
+                    [np.int32(not_overlap_area_dict[str(i)])],
+                    True,
+                    (0, 0, 255),  # 红色
+                    2,  # 线宽
+                )
+                # 保存可视化结果
+                output_folder = f"test/test_pic_res/{taskid}/{shelfCode}/{layer}"
+                os.makedirs(output_folder, exist_ok=True)
+                output_path = f"{output_folder}/overlap_area_{i}.png"
+                cv2.imwrite(output_path, vis_image)
+                logger.debug(
+                    f"已保存第 {i} 张图片的重叠区域可视化结果到: {output_path}"
+                )
+
+    logger.debug("重叠区域推理完成")
+    return not_overlap_area_dict, matrix_dict
+
+
+def unique_area_calculate(
+    cv_image_list: list[np.ndarray],
+    shelfCode: str,
+    layer: int,
+    shelfLocInfer_area_dict: dict[str, np.ndarray],
+    not_overlap_area_dict: dict[str, np.ndarray],
+    isShow: bool = False,
+    taskid: str = "test-00000000",
+) -> dict[str, np.ndarray]:
+    """
+    唯一区域计算
+    input:
+        cv_image_list: 图片列表
+        shelfCode: 书架编码
+        layer: 层数
+        shelfLocInfer_area_dict: 书架位置推理结果
+        not_overlap_area_dict: 非重叠区域
+        isShow: 是否存储运算结果
+        taskid: 任务id
+    output:
+        unique_area_dict: 唯一区域字典
+    """
+    unique_area_dict: dict[str, np.ndarray] = {}
+    for index, image in enumerate(cv_image_list):
+        if shelfLocInfer_area_dict.get(str(index)) is None:
+            unique_area_dict[str(index)] = None
+            logger.info(f"shelfLocInfer_area_dict[{str(index)}] is None")
+        elif not_overlap_area_dict.get(str(index)) is None:
+            unique_area_dict[str(index)] = None
+            logger.info(f"not_overlap_area_dict[{str(index)}] is None")
+        else:
+            unique_area = server_utils.get_intersection_area(
+                image,
+                not_overlap_area_dict[str(index)],
+                shelfLocInfer_area_dict[str(index)],
+            )
+            unique_area_dict[str(index)] = unique_area
+        if unique_area_dict.get(str(index)) is None:
+            logger.info(f"unique_area_dict[{str(index)}] is None")
+            continue
+    # 可视化处理结果
+    if isShow:
+        for i in range(len(cv_image_list)):
+            if unique_area_dict[str(i)] is not None:
+                # 创建图像副本用于绘制
+                vis_image = cv_image_list[i].copy()
+                # 绘制唯一区域
+                cv2.polylines(
+                    vis_image,
+                    [np.int32(unique_area_dict[str(i)])],
+                    True,
+                    (0, 255, 0),  # 绿色
+                    2,  # 线宽
+                )
+                # 保存可视化结果
+                output_folder = f"test/test_pic_res/{taskid}/{shelfCode}/{layer}"
+                os.makedirs(output_folder, exist_ok=True)
+                output_path = f"{output_folder}/unique_area_{i}.png"
+                cv2.imwrite(output_path, vis_image)
+                logger.debug(
+                    f"已保存第 {i} 张图片的唯一区域可视化结果到: {output_path}"
+                )
+
+    return unique_area_dict
+
+
+def book_spine_infer(
+    cv_image_list: list[np.ndarray],
+    shelfCode: str,
+    layer: int,
+    shelfLocInfer_area_dict: dict[str, np.ndarray],
+    unique_area_dict: dict[str, np.ndarray],
+    matrix_dict: dict[str, np.ndarray],
+    isShow: bool = False,
+    taskid: str = "test-00000000",
+) -> dict[str, list[np.ndarray]]:
+    """
+    书脊推理
+    input:
+        cv_image_list: 图片列表
+        shelfCode: 书架编码
+        layer: 层数
+        shelfLocInfer_area_dict: 书架位置推理结果
+        unique_area_dict: 唯一区域
+        matrix_dict: 正向变换矩阵
+        isShow: 是否存储运算结果
+        taskid: 任务id
+    output:
+        book_spine_boxes_dict: 书脊字典，key为图片索引，value为该图片中检测到的书脊框列表
+    """
+    book_spine_model = models.get_model("BookSpine")
+    book_spine_boxes_dict: dict[str, list[np.ndarray]] = {}
+
+    logger.debug(f"开始处理 {len(cv_image_list)} 张图片的书脊推理")
+
+    for index, image in enumerate(cv_image_list):
+        logger.debug(f"处理第 {index} 张图片的书脊检测")
+
+        # 检查唯一区域是否存在
+        if str(index) not in unique_area_dict or unique_area_dict[str(index)] is None:
+            logger.warning(f"第 {index} 张图片没有有效的唯一区域，跳过处理")
+            continue
+
+        # 模型推理
+        book_spine_boxs = book_spine_model(image)
+        logger.debug(f"第 {index} 张图片检测到 {len(book_spine_boxs)} 个书脊")
+
+        book_spine_boxes_dict[str(index)] = []
+        for book_spine_box in book_spine_boxs:
+            # 判断书脊是否在书架区域
+            # 书籍必须在书架区域内部，与书架区域相交是无效的
+            if (
+                server_utils.is_within_unique_area(
+                    book_spine_box, shelfLocInfer_area_dict[str(index)]
+                )
+                == 2
+            ):
+                logger.debug("书脊在书架区域内")
+                # 判断书脊是否在非重叠区域
+                # 书籍可以与非重叠区域相交，但是不能在非重叠区域外部
+                if server_utils.is_within_unique_area(
+                    book_spine_box, unique_area_dict[str(index)]
+                ) in [1, 2]:
+                    logger.debug("书脊在非重叠区域内")
+                    book_spine_boxes_dict[str(index)].append(book_spine_box)
+
+                    # 如果存在上一张图片的书脊，则需要判断是否与上一张图片的书脊重叠
+                    if (
+                        index > 0
+                        and len(book_spine_boxes_dict.get(str(index - 1), [])) > 0
+                    ):
+                        logger.debug(f"检查与第 {index - 1} 张图片的书脊重叠情况")
+                        # 将书脊转换到上一张图片的坐标系
+                        points_in_A = server_utils.transform_points_to_source(
+                            book_spine_box, np.linalg.inv(matrix_dict[str(index)])
+                        )
+                        # 判断是否与上一张图片的书脊重叠
+                        for book_spine_box_tmp in book_spine_boxes_dict[str(index - 1)]:
+                            # 如果重叠，则删除上一张图片的书脊
+                            if server_utils.is_within_unique_area(
+                                book_spine_box_tmp, points_in_A
+                            ) in [1, 2]:
+                                logger.debug(
+                                    f"发现重叠书脊，从第 {index - 1} 张图片中移除"
+                                )
+                                book_spine_boxes_dict[str(index - 1)] = [
+                                    x
+                                    for x in book_spine_boxes_dict[str(index - 1)]
+                                    if not np.array_equal(x, book_spine_box_tmp)
+                                ]
+            else:
+                logger.debug("书脊不在书架区域内，跳过")
+
+    # 对每张图片中的书脊框进行排序
+    for index in range(len(cv_image_list)):
+        if str(index) in book_spine_boxes_dict:  # 确保列表不为空
+            # 按照中心x坐标排序
+            book_spine_boxes_dict[str(index)] = sorted(
+                book_spine_boxes_dict[str(index)], key=server_utils.get_box_center_x
+            )
+            logger.debug(
+                f"第 {index} 张图片的书脊已按x坐标排序，共 {len(book_spine_boxes_dict[str(index)])} 个"
+            )
+    # 对每张图片中的书脊框的高度进行计算
+    # 有明显差异的直接排除
+    for index in range(len(cv_image_list)):
+        if (
+            str(index) in book_spine_boxes_dict
+            and len(book_spine_boxes_dict[str(index)]) > 0
+        ):
+            # 计算所有框的高度
+            heights = []
+            for box in book_spine_boxes_dict[str(index)]:
+                height = server_utils.get_box_height(box)
+                heights.append(height)
+
+            # 计算统计数据
+            avg_height = sum(heights) / len(heights)
+            # 计算标准差
+            variance = sum((h - avg_height) ** 2 for h in heights) / len(heights)
+            std_dev = variance**0.5
+
+            # 记录统计信息
+            logger.debug(
+                f"第 {index} 张图片书脊框高度: 平均值={avg_height:.2f}, 标准差={std_dev:.2f}"
+            )
+
+            # 动态计算阈值 (设为平均值减去1个标准差)
+            threshold = max(
+                avg_height - std_dev, avg_height * 0.6
+            )  # 但不低于平均值的60%
+            logger.debug(f"第 {index} 张图片书脊框高度阈值: {threshold:.2f}")
+
+            # 过滤掉明显小于阈值的框
+            valid_boxes = []
+            for i, box in enumerate(book_spine_boxes_dict[str(index)]):
+                height = server_utils.get_box_height(box)
+                if height >= threshold:
+                    valid_boxes.append(box)
+                else:
+                    logger.debug(
+                        f"第 {index} 张图片第 {i} 个书脊框高度 {height:.2f} 低于阈值 {threshold:.2f}，已排除"
+                    )
+
+            # 更新书脊框列表
+            removed_count = len(book_spine_boxes_dict[str(index)]) - len(valid_boxes)
+            book_spine_boxes_dict[str(index)] = valid_boxes
+            logger.debug(
+                f"第 {index} 张图片共移除 {removed_count} 个异常书脊框，剩余 {len(valid_boxes)} 个"
+            )
+
+    # 可视化处理结果
+    if isShow:
+        for i in range(len(cv_image_list)):
+            if str(i) in book_spine_boxes_dict and book_spine_boxes_dict[str(i)]:
+                # 创建图像副本用于绘制
+                vis_image = cv_image_list[i].copy()
+                # 绘制书脊框
+                for box_index, box in enumerate(book_spine_boxes_dict[str(i)]):
+                    # box = server_utils.sort_corners(box)
+                    box = server_utils.get_clockwise_box(box)
+                    # 获取框的中心点
+                    # 当前为了显示裁切框的姿态，暂未使用中心来标注序号
+                    # center = server_utils.get_box_center(box)
+                    # 获取框的左上角点
+                    top_left = box[0]
+                    # 在框的上方标注序号
+                    text_pos = (
+                        int(top_left[0]),
+                        int(top_left[1] - 10),
+                    )  # 向上偏移10个像素
+                    cv2.putText(
+                        vis_image,
+                        str(box_index),
+                        text_pos,
+                        cv2.FONT_HERSHEY_SIMPLEX,
+                        1.0,  # 字体大小
+                        (0, 0, 255),  # 红色
+                        2,  # 线宽
+                    )
+                    # 绘制书脊框
+                    cv2.polylines(
+                        vis_image,
+                        [np.int32(box)],
+                        True,
+                        (0, 255, 0),  # 绿色
+                        2,  # 线宽
+                    )
+                    # 按红绿蓝白的顺序标出四个角点
+                    cv2.circle(
+                        vis_image,
+                        (int(box[0][0]), int(box[0][1])),
+                        5,
+                        (0, 0, 255),
+                        -1,
+                    )
+                    cv2.circle(
+                        vis_image,
+                        (int(box[1][0]), int(box[1][1])),
+                        5,
+                        (0, 255, 0),
+                        -1,
+                    )
+                    cv2.circle(
+                        vis_image,
+                        (int(box[2][0]), int(box[2][1])),
+                        5,
+                        (255, 0, 0),
+                        -1,
+                    )
+                    cv2.circle(
+                        vis_image,
+                        (int(box[3][0]), int(box[3][1])),
+                        5,
+                        (255, 255, 255),
+                        -1,
+                    )
+                # 保存可视化结果
+                output_folder = f"test/test_pic_res/{taskid}/{shelfCode}/{layer}"
+                os.makedirs(output_folder, exist_ok=True)
+                output_path = f"{output_folder}/book_spine_{i}.png"
+                cv2.imwrite(output_path, vis_image)
+                logger.debug(f"已保存第 {i} 张图片的书脊可视化结果到: {output_path}")
+
+    logger.debug("书脊推理完成")
+    return book_spine_boxes_dict
+
+
+def crop_book_spine_infer(
+    cv_image_list: list[np.ndarray],
+    book_spine_boxes_dict: dict[str, list[np.ndarray]],
+    shelfCode: str,
+    layer: int,
+    isShow: bool = False,
+    taskid: str = "test-00000000",
+) -> dict[str, np.ndarray]:
+    """
+    书脊裁切推理
+    input:
+        cv_image_list: 图片列表
+        book_spine_boxes_dict: 书脊框列表
+        shelfCode: 书架编码
+        layer: 层数
+        isShow: 是否存储运算结果
+        taskid: 任务id
+    output:
+        crop_book_spine_boxes_dict: 书脊裁切后图像字典
+    """
+    crop_book_spine_boxes_dict: dict[str, np.ndarray] = {}
+    all_cropped_spines_list = []
+    for index, image in enumerate(cv_image_list):
+        if str(index) in book_spine_boxes_dict:
+            cropped_images = server_utils.crop_book_spine_fixed(
+                image, book_spine_boxes_dict[str(index)]
+            )
+            all_cropped_spines_list.extend(cropped_images)
+    for index, cropped_image in enumerate(all_cropped_spines_list):
+        if cropped_image is not None:
+            crop_book_spine_boxes_dict[str(index)] = cropped_image
+    # 可视化处理结果
+    if isShow:
+        for index, cropped_image in enumerate(all_cropped_spines_list):
+            if cropped_image is not None:
+                output_folder = f"test/test_pic_res/{taskid}/{shelfCode}/{layer}"
+                os.makedirs(output_folder, exist_ok=True)
+                output_path = f"{output_folder}/crop_book_spine_{index}.png"
+                cv2.imwrite(output_path, cropped_image)
+                logger.debug(
+                    f"已保存第 {index} 张图片的书脊裁切可视化结果到: {output_path}"
+                )
+    return crop_book_spine_boxes_dict
+
+
+def ocr_spine_infer(
+    book_spine_boxes_dict: dict[str, np.ndarray],
+    shelfCode: str,
+    layer: int,
+    isShow: bool = False,
+    taskid: str = "test-00000000",
+) -> dict[str, dict[str, dict[str, str]]]:
+    """
+    书脊OCR推理
+    input:
+        book_spine_boxes_dict: 书脊框列表
+        shelfCode: 书架编码
+        layer: 层数
+        isShow: 是否存储运算结果
+        taskid: 任务id
+    output:
+        ocr_spine_boxes_dict: 书脊OCR结果字典，key为图片索引，value为该图片中检测到的书脊OCR结果列表
+    """
+    ocr_spine_boxes_dict: dict[str, dict[str, dict[str, str]]] = {}
+    callnodet_model = models.get_model("Callnodet")
+    faiss_model = models.get_model("Faiss")
+    for index, image in enumerate(book_spine_boxes_dict.values()):
+        det_res = callnodet_model(image)
+        logger.info(f"index:{index}, det_res:{det_res}")
+        if det_res.get("callno") != "":
+            callno_text_similar = faiss_model(
+                {"text": det_res.get("callno"), "type": "callno"}
+            )
+        else:
+            callno_text_similar = {
+                "bookname_dict": {},
+                "barcode_dict": {},
+                "callno_dict": {},
+            }
+        if det_res.get("title") != "":
+            book_spine_text_similar = faiss_model(
+                {"text": det_res.get("title"), "type": "bookname"}
+            )
+        else:
+            book_spine_text_similar = {
+                "bookname_dict": {},
+                "barcode_dict": {},
+                "callno_dict": {},
+            }
+        if det_res.get("callno") == "" and det_res.get("title") == "":
+            logger.info(f"index:{index}, 书名和索书号均为空，跳过")
+            continue
+        ocr_spine_boxes_dict[str(index)] = {
+            "det_res": det_res,
+            "callno": callno_text_similar,
+            "bookname": book_spine_text_similar,
+        }
+    # 可视化处理结果
+    if isShow:
+        output_folder = f"test/test_pic_res/{taskid}/{shelfCode}/{layer}"
+        os.makedirs(output_folder, exist_ok=True)
+        output_path = f"{output_folder}/ocr_spine.txt"
+        with open(output_path, "w", encoding="utf-8") as f:
+            f.write("=== OCR识别结果汇总 ===\n")
+            f.write(f"书架编码: {shelfCode}\n")
+            f.write(f"层数: {layer}\n")
+            f.write(f"任务ID: {taskid}\n")
+            f.write(f"总检测书脊数: {len(book_spine_boxes_dict)}\n\n")
+
+            for index, image in enumerate(book_spine_boxes_dict.values()):
+                if str(index) in ocr_spine_boxes_dict:
+                    f.write(f"===== 书脊 {index} =====\n")
+
+                    # 获取当前书脊的OCR结果
+                    ocr_result = ocr_spine_boxes_dict[str(index)]
+                    det_res = ocr_result.get("det_res", {})
+                    # 提取索书号和书名信息
+                    callno_info = ocr_result.get("callno", {})
+                    bookname_info = ocr_result.get("bookname", {})
+
+                    # 基本信息
+                    f.write("【识别结果】\n")
+                    f.write(json.dumps(det_res, ensure_ascii=False, indent=2))
+
+                    # 详细信息（格式化后的JSON）
+                    f.write("\n【详细信息】\n")
+                    f.write("索书号匹配结果:\n")
+                    f.write(json.dumps(callno_info, ensure_ascii=False, indent=2))
+                    f.write("\n\n书名匹配结果:\n")
+                    f.write(json.dumps(bookname_info, ensure_ascii=False, indent=2))
+                    f.write("\n\n" + "=" * 50 + "\n\n")
+
+            # 添加汇总信息
+            f.write("\n=== 识别结果统计 ===\n")
+            f.write(f"成功识别书脊数: {len(ocr_spine_boxes_dict)}\n")
+            f.write(
+                f"未识别书脊数: {len(book_spine_boxes_dict) - len(ocr_spine_boxes_dict)}\n"
+            )
+
+        logger.debug(f"已保存OCR识别结果到: {output_path}")
+
+    return ocr_spine_boxes_dict
+
+
+def pair_bookinfo(
+    ocr_spine_boxes_dict: dict[str, dict[str, dict[str, str]]],
+    shelfCode: str,
+    layer: int,
+    isShow: bool = False,
+    taskid: str = "test-00000000",
+):
+    textsimi_model = models.get_model("Textsimi")
+    """
+    书脊OCR结果与书目信息进行匹配
+    """
+    # logger.info(f"ocr_spine_boxes_dict:{ocr_spine_boxes_dict}")
+    most_similar_bookname_dict = {}
+    most_similar_callno_dict = {}
+    for key, value in ocr_spine_boxes_dict.items():
+        det_res = value.get("det_res", {})
+        callno_info = value.get("callno", {})
+        bookname_info = value.get("bookname", {})
+        logger.info(
+            f"key:{key}, \n det_res:{det_res}, \n callno_info:{callno_info}, \n bookname_info:{bookname_info}"
+        )
+        if (
+            len(callno_info.get("bookname_dict", {})) > 0
+            and len(bookname_info.get("bookname_dict", {})) > 0
+        ):
+            #     bookname_list = list(callno_info.get("bookname_dict", {}).values())
+            #     callno_list = list(callno_info.get("callno_dict", {}).values())
+            # elif len(bookname_info.get("bookname_dict", {})) > 0:
+            bookname_list = list(bookname_info.get("bookname_dict", {}).values())
+            callno_list = list(bookname_info.get("callno_dict", {}).values())
+        else:
+            logger.info(f"key:{key}, 书名和索书号均为空，跳过")
+            continue
+        # most_similar_index = textsimi_model(
+        #     (
+        #         [det_res["title"]],
+        #         bookname_list,
+        #     )
+        # )
+        if det_res["title"] in bookname_list:
+            most_similar_index = bookname_list.index(det_res["title"])
+        else:
+            most_similar_index = textsimi_model(
+                (
+                    [det_res["callno"]],
+                    callno_list,
+                )
+            )
+        most_similar_bookname = bookname_list[most_similar_index]
+        most_similar_callno = callno_list[most_similar_index]
+        logger.info(f"most_similar_bookname:{most_similar_bookname}")
+        logger.info(f"most_similar_callno:{most_similar_callno}")
+        most_similar_bookname_dict[key] = most_similar_bookname
+        most_similar_callno_dict[key] = most_similar_callno
+    # 可视化处理结果
+    if isShow:
+        output_folder = f"test/test_pic_res/{taskid}/{shelfCode}/{layer}"
+        os.makedirs(output_folder, exist_ok=True)
+        output_path = f"{output_folder}/ocr_spine.txt"
+        with open(output_path, "w", encoding="utf-8") as f:
+            f.write("=== OCR识别结果汇总 ===\n")
+            f.write(f"书架编码: {shelfCode}\n")
+            f.write(f"层数: {layer}\n")
+            f.write(f"任务ID: {taskid}\n")
+
+            for index, value in ocr_spine_boxes_dict.items():
+                f.write(f"===== 书脊 {index} =====\n")
+
+                # 获取当前书脊的OCR结果
+                ocr_result = ocr_spine_boxes_dict[str(index)]
+                det_res = ocr_result.get("det_res", {})
+                # 提取索书号和书名信息
+                callno_info = ocr_result.get("callno", {})
+                bookname_info = ocr_result.get("bookname", {})
+
+                # 基本信息
+                f.write("【识别结果】\n")
+                f.write(json.dumps(det_res, ensure_ascii=False, indent=2))
+                f.write(
+                    f"书脊 {index} 的书名匹配结果: {most_similar_bookname_dict.get(index, '')}\n"
+                )
+                f.write(
+                    f"书脊 {index} 的索书号匹配结果: {most_similar_callno_dict.get(index, '')}\n"
+                )
+                # 详细信息（格式化后的JSON）
+                f.write("\n【详细信息】\n")
+                f.write("索书号匹配结果:\n")
+                f.write(json.dumps(callno_info, ensure_ascii=False, indent=2))
+                f.write("\n\n书名匹配结果:\n")
+                f.write(json.dumps(bookname_info, ensure_ascii=False, indent=2))
+                f.write("\n\n" + "=" * 50 + "\n\n")
+
+            # 添加汇总信息
+            f.write("\n=== 识别结果统计 ===\n")
+            f.write(f"成功识别书脊数: {len(most_similar_bookname_dict)}\n")
+
+        logger.debug(f"已保存OCR识别结果到: {output_path}")
+
+    return most_similar_bookname_dict, most_similar_callno_dict
+
+
+def get_uuid(callno: str) -> list[str]:
+    uid_ready_list = []
+    resp = requests.post(
+        global_var.globalvar.get_baseline_url()
+        + global_var.globalvar.get_select_uid_url()
+        + callno
+    )
+    if resp.status_code == 200:
+        simplebook_list = resp.json().get("data", [])
+        for simplebook in simplebook_list:
+            uid_ready_list.append(simplebook.get("uid"))
+    logger.info(f"status_code:{resp.status_code}")
+    logger.info(f"uid_ready_list:{uid_ready_list}")
+    return uid_ready_list
+
+
+def send_result_to_baseline(
+    shelfCode: str,
+    layer: int,
+    bookUids: list[str],
+    uniqueId: str,
+):
+    params = {
+        "shelfCode": shelfCode,
+        "layer": layer,
+        "bookUids": bookUids,
+        "uniqueId": uniqueId,
+    }
+    logger.info(f"params:{params}")
+    resp = requests.post(
+        global_var.globalvar.get_baseline_url()
+        + global_var.globalvar.get_upload_result_url(),
+        json=params,
+        proxies={},
+    )
+    logger.info(f"resp:{resp.text}")
+    return resp.json()

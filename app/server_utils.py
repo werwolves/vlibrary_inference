@@ -1,0 +1,749 @@
+import base64
+import logging
+import os
+import time
+
+import cv2
+import Levenshtein
+import numpy as np
+from tabulate import tabulate
+
+logger = logging.getLogger("uvicorn")
+
+
+def idDocker():
+    return os.path.exists("/.dockerenv")
+
+
+def base64_to_image(base64_code):
+    # base64解码
+    img_data = base64.b64decode(base64_code)
+    nparr = np.fromstring(img_data, np.uint8)
+    # opencv读取
+    img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+    return img
+
+
+# 用于统计函数耗时的装饰器
+def time_calc(func):
+    def wrapper(*args, **kwargs):
+        start = time.time()
+        result = func(*args, **kwargs)  # 调用目标函数
+        stop = time.time()
+        logger.debug(f"{func.__name__} cost time: {stop - start}")
+        return result
+
+    return wrapper
+
+
+def find_closest(target, string_list):
+    closest_match = None
+    closest_distance = float("inf")  # 初始化为无穷大
+    for s in string_list:
+        dist = Levenshtein.distance(target, s)
+        if dist < closest_distance:
+            closest_distance = dist
+            closest_match = s
+    return closest_match, closest_distance
+
+
+def print_config(config_dict, indent=0):
+    """
+    以表格形式递归打印多层级配置信息
+    Args:
+            config_dict: 配置字典
+            indent: 缩进层级
+    """
+    table_data = []
+
+    def format_value(value):
+        """格式化值为字符串"""
+        if isinstance(value, bool):
+            return str(value).lower()
+        elif value is None:
+            return "null"
+        else:
+            return str(value)
+
+    def add_to_table(d, prefix=""):
+        for key, value in d.items():
+            if isinstance(value, dict):
+                table_data.append([f"{prefix}{key}", ""])
+                add_to_table(value, prefix + "  ")
+            elif isinstance(value, list):
+                if value and isinstance(value[0], dict):
+                    table_data.append([f"{prefix}{key}", f"[{len(value)} items]"])
+                    for i, item in enumerate(value):
+                        add_to_table(item, prefix + f"  [{i}] ")
+                else:
+                    table_data.append([f"{prefix}{key}", format_value(value)])
+            else:
+                table_data.append([f"{prefix}{key}", format_value(value)])
+
+    add_to_table(config_dict)
+    logger.info(
+        tabulate(
+            table_data, headers=["配置项", "值"], tablefmt="grid", maxcolwidths=[40, 60]
+        )
+    )
+
+
+@staticmethod
+def get_overlap_area(cv_image1_for_overlap, cv_image2_for_overlap):
+    # 获取两张图片的交集区域
+    gray1 = cv2.cvtColor(cv_image1_for_overlap, cv2.COLOR_BGR2GRAY)
+    gray2 = cv2.cvtColor(cv_image2_for_overlap, cv2.COLOR_BGR2GRAY)
+
+    # 初始化特征检测器（如SIFT或ORB）
+    sift = cv2.SIFT_create()
+    # 或者使用ORB：orb = cv2.ORB_create()
+
+    # 检测关键点和描述符
+    kp1, des1 = sift.detectAndCompute(gray1, None)
+    kp2, des2 = sift.detectAndCompute(gray2, None)
+
+    # 使用FLANN匹配器（适合SIFT/SURF）
+    FLANN_INDEX_KDTREE = 1
+    index_params = dict(algorithm=FLANN_INDEX_KDTREE, trees=5)
+    search_params = dict(checks=50)
+    flann = cv2.FlannBasedMatcher(index_params, search_params)
+    matches = flann.knnMatch(des1, des2, k=2)
+
+    # 筛选优质匹配（Lowe's Ratio Test）
+    good_matches = []
+    for m, n in matches:
+        if m.distance < 0.7 * n.distance:
+            good_matches.append(m)
+
+    # 至少需要4个匹配点计算单应性矩阵
+    if len(good_matches) >= 4:
+        src_pts = np.float32([kp1[m.queryIdx].pt for m in good_matches]).reshape(
+            -1, 1, 2
+        )
+        dst_pts = np.float32([kp2[m.trainIdx].pt for m in good_matches]).reshape(
+            -1, 1, 2
+        )
+
+        # 计算单应性矩阵
+        H, mask = cv2.findHomography(src_pts, dst_pts, cv2.RANSAC, 5.0)
+
+        # 获取img1在img2中的投影区域
+        h1, w1 = cv_image1_for_overlap.shape[:2]
+        corners1 = np.float32([[0, 0], [0, h1], [w1, h1], [w1, 0]]).reshape(-1, 1, 2)
+        projected_corners = cv2.perspectiveTransform(corners1, H)
+
+        # 可视化重叠区域
+        # img_overlap = cv2.polylines(cv_image2.copy(), [np.int32(projected_corners)], True, (0, 255, 0), 3)
+        # plt.imshow(cv2.cvtColor(img_overlap, cv2.COLOR_BGR2RGB))
+        # plt.title("Overlap Area (Green Box)")
+        # plt.show()
+
+        # print(projected_corners)  # 返回重叠区域的坐标
+        return_array = np.array(
+            ([[[0, 0]], [[0, 2160]], [[3840, 2160]], [[3840, 0]]]), dtype=np.int32
+        )
+        return_array[2, 0, 0] = projected_corners[2, 0, 0]
+        return_array[3, 0, 0] = projected_corners[3, 0, 0]
+        return return_array, H
+    else:
+        logger.info("Not enough matches found.")
+        # cv2.imwrite("error1.jpg", cv_image1_for_overlap)
+        # cv2.imwrite("error2.jpg", cv_image2_for_overlap)
+        return None
+
+
+@staticmethod
+def get_not_overlap_area(cv_image1, cv_image2):
+    """
+    计算两张图片的非重叠区域
+    Args:
+            cv_image1: 第一张图片
+            cv_image2: 第二张图片
+    Returns:
+            非重叠区域的坐标点
+    """
+    overlap, trans_matrix = get_overlap_area(cv_image1, cv_image2)
+
+    if overlap is None:
+        h2, w2 = cv_image2.shape[:2]
+        return np.float32([[0, 0], [0, h2], [w2, h2], [w2, 0]]).reshape(-1, 1, 2)
+
+    # 1. 创建掩码图像
+    h2, w2 = cv_image2.shape[:2]
+    mask = np.zeros((h2, w2), dtype=np.uint8)
+
+    # 2. 在掩码上绘制重叠区域
+    cv2.fillPoly(mask, [np.int32(overlap)], 255)
+
+    # 3. 反转掩码得到非重叠区域
+    mask = cv2.bitwise_not(mask)
+
+    # 4. 找到非零点的坐标
+    non_zero = cv2.findNonZero(mask)
+
+    # 5. 计算最小外接矩形
+    x, y, w, h = cv2.boundingRect(non_zero)
+
+    # 6. 返回矩形的四个角点坐标
+    return np.float32([[x, y], [x, y + h], [x + w, y + h], [x + w, y]]).reshape(
+        -1, 1, 2
+    ), trans_matrix
+
+
+@staticmethod
+def is_within_unique_area(book_spine_box, unique_area):
+    if unique_area is None:
+        return 0
+    """
+	判断书脊框与区域的位置关系
+	Args:
+		book_spine_box: 书脊框坐标点
+		unique_area: 目标区域坐标点
+	Returns:
+		0: 完全不在区域内
+		1: 部分在区域内
+		2: 完全在区域内
+	"""
+    # 创建掩码图像
+    x_min = min(np.min(book_spine_box[:, 0]), np.min(unique_area[:, 0]))
+    x_max = max(np.max(book_spine_box[:, 0]), np.max(unique_area[:, 0]))
+    y_min = min(np.min(book_spine_box[:, 1]), np.min(unique_area[:, 1]))
+    y_max = max(np.max(book_spine_box[:, 1]), np.max(unique_area[:, 1]))
+
+    # 创建足够大的画布
+    width = int(x_max - x_min + 10)
+    height = int(y_max - y_min + 10)
+
+    # 创建两个掩码
+    mask1 = np.zeros((height, width), dtype=np.uint8)
+    mask2 = np.zeros((height, width), dtype=np.uint8)
+
+    # 将坐标转换到新的坐标系
+    book_spine_box_shifted = book_spine_box.copy()
+    book_spine_box_shifted[:, 0] = book_spine_box_shifted[:, 0] - x_min + 5
+    book_spine_box_shifted[:, 1] = book_spine_box_shifted[:, 1] - y_min + 5
+
+    unique_area_shifted = unique_area.copy()
+    unique_area_shifted[:, 0] = unique_area_shifted[:, 0] - x_min + 5
+    unique_area_shifted[:, 1] = unique_area_shifted[:, 1] - y_min + 5
+
+    # 填充多边形
+    cv2.fillPoly(mask1, [np.int32(book_spine_box_shifted)], 255)
+    cv2.fillPoly(mask2, [np.int32(unique_area_shifted)], 255)
+
+    # 计算交集和并集
+    intersection = cv2.bitwise_and(mask1, mask2)
+    book_spine_area = cv2.countNonZero(mask1)
+    intersection_area = cv2.countNonZero(intersection)
+
+    # 根据重叠比例判断位置关系
+    if intersection_area == 0:
+        return 0  # 完全不在区域内
+    elif intersection_area >= book_spine_area * 0.95:  # 允许5%的误差
+        return 2  # 完全在区域内
+    else:
+        return 1  # 部分在区域内
+
+
+@staticmethod
+def get_box_center_x(box):
+    """获取书脊框的中心x坐标"""
+    return np.mean(box[:, 0])
+
+
+@staticmethod
+def get_box_center(box):
+    """获取书脊框的中心坐标"""
+    return np.mean(box, axis=0)
+
+
+@staticmethod
+def get_box_center_y(box):
+    """获取书脊框的中心y坐标"""
+    return np.mean(box[:, 1])
+
+
+@staticmethod
+def cal_distance(point1, point2):
+    """计算两个点之间的距离"""
+    return np.linalg.norm(point1 - point2)
+
+
+@staticmethod
+def get_k_b(p1, p2):
+    logger.debug(f"p1: {p1}, p2: {p2}")
+    """根据两点求函数"""
+    x1 = p1[0]
+    y1 = p1[1]
+    x2 = p2[0]
+    y2 = p2[1]
+
+    if x1 == x2:
+        return float("inf")  # 垂直线
+    elif y1 == y2:
+        return 0, y1  # 水平线
+    else:
+        k = (y2 - y1) / (x2 - x1)
+        b = y1 - k * x1
+        return k, b
+
+
+@staticmethod
+def crop_book_spine_fixed(
+    cv_image: np.ndarray, book_spine_box_list: list[np.ndarray]
+) -> np.ndarray:
+    """
+    从原图中裁剪出书脊图像
+    Args:
+            cv_image: 原始图像
+            book_spine_box: 书脊框列表
+    Returns:
+            cropped_image: 裁剪出的书脊图像
+    """
+    cropped_images = []
+    for book_spine_box in book_spine_box_list:
+        # 排序点位
+        book_spine_box = sort_corners(book_spine_box)
+        # 计算宽高
+        width = get_box_width(book_spine_box)
+        height = get_box_height(book_spine_box)
+        # 确保宽高正确
+        if width > height:
+            # 如果高大于宽,说明是竖直的书脊,需要交换宽高
+            width, height = height, width
+            # box旋转90度
+
+            # 增加边距
+        height += 100
+        # 计算透视变换矩阵
+        dst_pts = np.array(
+            [[0, 0], [width - 1, 0], [width - 1, height - 1], [0, height - 1]],
+            dtype="float32",
+        )
+        M = cv2.getPerspectiveTransform(book_spine_box.astype(np.float32), dst_pts)
+        # 执行透视变换
+        warped = cv2.warpPerspective(cv_image, M, (int(width), int(height)))
+        # 将裁剪出的图像添加到列表中
+        cropped_images.append(warped)
+    return cropped_images
+
+
+@staticmethod
+def crop_book_spine(
+    cv_image: np.ndarray, book_spine_box_list: list[np.ndarray]
+) -> list[np.ndarray]:
+    """
+    从原图中裁剪出书脊图像
+    Args:
+            cv_image: 原始图像
+            book_spine_box_list: 书脊框列表
+    Returns:
+            cropped_images: 裁剪出的书脊图像列表
+    """
+    cropped_images = []
+
+    for book_spine_box in book_spine_box_list:
+        # 找出最左侧的点
+        logger.debug(f"书脊框: {book_spine_box}")
+        left_point = min(book_spine_box, key=lambda p: p[0])
+        # 依次与其他点求距离
+        # 找到距离第二、第三的点
+        distance_list = []
+        point_distance_dict = {}
+        for i in range(len(book_spine_box)):
+            if i == 0:
+                continue
+            distance = cal_distance(book_spine_box[i], left_point)
+            distance_list.append(distance)
+            point_distance_dict[str(distance)] = book_spine_box[i]
+        distance_list.sort()
+        distance_list.reverse()
+        logger.debug(f"距离列表: {distance_list}")
+        first_distance = distance_list[0]
+        second_distance = distance_list[1]
+        third_distance = distance_list[2]
+        # 计算第二、第三距离的夹角
+        first_point = point_distance_dict[str(first_distance)]
+        second_point = point_distance_dict[str(second_distance)]
+        third_point = point_distance_dict[str(third_distance)]
+        k, b = get_k_b(left_point, first_point)
+        into = k * second_point[0] + b
+        # if k != float('inf') and k >= 0:
+        # 	box = np.array([left_point, third_point, first_point, second_point])
+        if into < second_point[1]:
+            # 书脊方向为竖直
+            box = np.array([left_point, third_point, first_point, second_point])
+            # box = np.array([left_point, third_point, second_point, first_point])
+        else:
+            # 书脊方向为水平
+            box = np.array([second_point, first_point, third_point, left_point])
+
+        center = np.mean(box, axis=0)
+        # 将每个点向外扩展5个像素
+        for i in range(4):
+            # 计算从中心点到顶点的向量
+            vector = box[i] - center
+            # 归一化向量
+            norm = np.linalg.norm(vector)
+            if norm != 0:
+                unit_vector = vector / norm
+                # 向外扩展5个像素
+                box[i] = box[i] + unit_vector * 10
+        # 获取矩形的宽度和高度
+        width = third_distance
+        height = second_distance
+
+        # 确保宽高正确
+        if width > height:
+            # 如果高大于宽,说明是竖直的书脊,需要交换宽高
+            width, height = height, width
+            # box旋转90度
+
+            # 增加边距
+        height += 100
+
+        # 定义透视变换的目标点
+        dst_pts = np.array(
+            [[0, 0], [width - 1, 0], [width - 1, height - 1], [0, height - 1]],
+            dtype="float32",
+        )
+
+        # 计算透视变换矩阵
+        M = cv2.getPerspectiveTransform(box.astype(np.float32), dst_pts)
+
+        # 执行透视变换
+        warped = cv2.warpPerspective(cv_image, M, (int(width), int(height)))
+        if warped.shape[1] > warped.shape[0]:
+            # 顺时针旋转90度
+            warped = np.rot90(warped, -1)
+        # 将裁剪出的图像添加到列表中
+        cropped_images.append(warped)
+
+    return cropped_images
+
+
+@staticmethod
+def crop_callno_image(cv_image, callno_box_list):
+    """
+    从原图中裁剪出索书号图像
+    Args:
+            cv_image: 原始图像
+            callno_box: 索书号框坐标点
+    Returns:
+            cropped_image: 裁剪出的索书号图像
+    """
+    cropped_images = []
+    for callno_box in callno_box_list:
+        box = np.int32(callno_box)
+        rect = cv2.minAreaRect(box)
+        box = cv2.boxPoints(rect)
+        box = np.int32(box)
+        # 扩大box的区域
+        # 计算中心点
+        center = np.mean(box, axis=0)
+        # 将每个点向外扩展5个像素
+        for i in range(4):
+            # 计算从中心点到顶点的向量
+            vector = box[i] - center
+            # 归一化向量
+            norm = np.linalg.norm(vector)
+            if norm != 0:
+                unit_vector = vector / norm
+                # 向外扩展5个像素
+                box[i] = box[i] + unit_vector * 10
+
+        # 获取矩形的宽度和高度
+        width = int(rect[1][0])
+        height = int(rect[1][1])
+
+        # 定义透视变换的目标点
+        dst_pts = np.array(
+            [[0, height - 1], [0, 0], [width - 1, 0], [width - 1, height - 1]],
+            dtype="float32",
+        )
+
+        # 计算透视变换矩阵
+        M = cv2.getPerspectiveTransform(box.astype(np.float32), dst_pts)
+
+        # 执行透视变换
+        warped = cv2.warpPerspective(cv_image, M, (width, height))
+        if warped.shape[1] > warped.shape[0]:
+            # 顺时针旋转90度
+            warped = np.rot90(warped, -1)
+        cropped_images.append(warped)
+
+    return cropped_images
+
+
+@staticmethod
+def jaccard_similarity(str1, str2):
+    """
+    计算两个字符串的Jaccard相似度
+    Args:
+            str1: 字符串1
+            str2: 字符串2
+    Returns:
+            Jaccard相似度
+    """
+    set1 = set(str1)
+    set2 = set(str2)
+    # 计算交集大小
+    intersection_size = len(set1.intersection(set2))
+
+    # 计算并集大小
+    union_size = len(set1.union(set2))
+
+    # 计算Jaccard相似度
+    return intersection_size / union_size
+
+
+@staticmethod
+def merge_boxes(box1, box2):
+    """
+    合并两个矩形框
+    Args:
+            box1: 矩形框1
+            box2: 矩形框2
+    Returns:
+            合并后的矩形框
+    """
+    # 确保输入是NumPy数组
+    box1 = np.array(box1)
+    box2 = np.array(box2)
+
+    # 使用np.minimum和np.maximum来处理NumPy数组
+    return np.array(
+        [
+            np.minimum(box1[0], box2[0]),
+            np.minimum(box1[1], box2[1]),
+            np.maximum(box1[2], box2[2]),
+            np.maximum(box1[3], box2[3]),
+        ]
+    )
+
+
+@staticmethod
+def get_intersection_area(cv_image, area1, area2):
+    """
+    计算两个区域的交集区域
+    Args:
+            cv_image: 图像
+            area1: 第一个区域的坐标点 (numpy array)
+            area2: 第二个区域的坐标点 (numpy array)
+    Returns:
+            交集区域的坐标点
+    """
+    h1, w1 = cv_image.shape[:2]
+
+    # 创建掩码图像
+    mask1 = np.zeros((h1, w1), dtype=np.uint8)
+    mask2 = np.zeros((h1, w1), dtype=np.uint8)
+
+    # 在掩码上绘制区域
+    cv2.fillPoly(mask1, [np.int32(area1)], 255)
+    cv2.fillPoly(mask2, [np.int32(area2)], 255)
+
+    # 计算交集
+    intersection_mask = cv2.bitwise_and(mask1, mask2)
+
+    # 找到非零点的坐标
+    non_zero = cv2.findNonZero(intersection_mask)
+
+    if non_zero is None:
+        return None
+
+    # 计算最小外接矩形
+    x, y, w, h = cv2.boundingRect(non_zero)
+
+    # 返回矩形的四个角点坐标
+    return np.float32([[x, y], [x, y + h], [x + w, y + h], [x + w, y]]).reshape(-1, 2)
+
+
+@staticmethod
+def transform_points_to_source(points_in_B, H):
+    """
+    将图像B中的点坐标变换回图像A中的对应坐标
+    Args:
+            points_in_B: 图像B中的点坐标，形状为 (N, 1, 2) 的numpy数组
+            H: 从图像A到图像B的单应性矩阵
+    Returns:
+            points_in_A: 图像A中的对应点坐标，形状为 (N, 2)
+    """
+    # 计算单应性矩阵的逆矩阵
+    H_inv = np.linalg.inv(H)
+
+    # 将点转换为齐次坐标
+    points_homogeneous = np.ones((points_in_B.shape[0], 3))
+    points_homogeneous[:, :2] = points_in_B.reshape(-1, 2)
+
+    # 应用变换
+    transformed_points = np.dot(H_inv, points_homogeneous.T).T
+
+    # 从齐次坐标转回欧几里得坐标
+    points_in_A = transformed_points[:, :2] / transformed_points[:, 2:]
+
+    # 返回形状为 (N, 2) 的数组
+    return points_in_A
+
+
+@staticmethod
+def find_key(dict, value):
+    """
+    从字典中查找键值对
+    """
+    for key, val in dict.items():
+        if val == value:
+            return key
+
+
+@staticmethod
+def get_box_height(box):
+    """
+    计算书脊框的高度
+    Args:
+        box: 书脊框坐标点，形状为 (N, 2) 的numpy数组
+    Returns:
+        height: 书脊框的高度
+    """
+    # 获取矩形的四个顶点
+    points = np.array(box).reshape(-1, 2)
+
+    # 计算矩形的各边长度
+    distances = []
+    for i in range(4):
+        next_i = (i + 1) % 4
+        dist = np.linalg.norm(points[i] - points[next_i])
+        distances.append(dist)
+
+    # 矩形的高度是较短的那对平行边的长度
+    # 矩形的四条边，相对的两条边应该近似相等
+    # 我们把四条边排序，0和2是一对平行边，1和3是一对平行边
+    distances.sort()
+
+    # 返回较长的那一对平行边的平均长度作为高度
+    return (distances[2] + distances[3]) / 2
+
+
+@staticmethod
+def get_box_width(box):
+    """
+    计算书脊框的宽度
+    Args:
+        box: 书脊框坐标点，形状为 (N, 2) 的numpy数组
+    Returns:
+        width: 书脊框的宽度
+    """
+    # 获取矩形的四个顶点
+    points = np.array(box).reshape(-1, 2)
+
+    # 计算矩形的各边长度
+    distances = []
+    for i in range(4):
+        next_i = (i + 1) % 4
+        dist = np.linalg.norm(points[i] - points[next_i])
+        distances.append(dist)
+
+    # 矩形的宽度是较短的那对平行边的长度
+    # 排序后，0和2是一对平行边，1和3是一对平行边
+    distances.sort()
+
+    # 返回较短的那一对平行边的平均长度作为宽度
+    return (distances[0] + distances[1]) / 2
+
+
+@staticmethod
+def sort_corners(box: np.ndarray) -> np.ndarray:
+    """
+    对书脊框的四个顶点进行排序
+    Args:
+        box: 书脊框坐标点，形状为 (4, 2) 的numpy数组
+    Returns:
+        sorted_box: 排序后的书脊框坐标点，顺序为左上，右上，右下，左下
+    """
+    # 确保输入是numpy数组并且形状正确
+    box = np.array(box).reshape(4, 2)
+
+    # 计算中心点
+    center = np.mean(box, axis=0)
+
+    # 计算各边长度，判断是竖直姿态还是水平姿态
+    # 首先计算四边形的各边长度
+    distances = []
+    for i in range(4):
+        next_i = (i + 1) % 4
+        dist = np.linalg.norm(box[i] - box[next_i])
+        distances.append(dist)
+
+    # 排序边长
+    sorted_distances = sorted(distances)
+
+    # 判断是竖直姿态还是水平姿态
+    # 如果最长边的方向偏向垂直，则认为是竖直姿态
+    # 否则认为是水平姿态
+
+    # 先找出最长的边
+    longest_edge_idx = distances.index(max(distances))
+    # 计算最长边的两个端点
+    pt1 = box[longest_edge_idx]
+    pt2 = box[(longest_edge_idx + 1) % 4]
+    # 计算该边的倾角（与水平线的夹角）
+    angle_rad = np.arctan2(pt2[1] - pt1[1], pt2[0] - pt1[0])
+    angle_deg = np.degrees(angle_rad)
+
+    # 判断姿态（垂直或水平）
+    is_vertical = abs(angle_deg) > 45 and abs(angle_deg) < 135
+
+    logger.debug(
+        f"最长边角度: {angle_deg:.2f}度, 判定为{'竖直' if is_vertical else '水平'}姿态"
+    )
+
+    # 根据姿态不同进行排序
+    # 先计算每个点相对于中心点的角度
+    angles = []
+    for pt in box:
+        angle = np.arctan2(pt[1] - center[1], pt[0] - center[0])
+        angles.append(angle)
+
+    # 如果是竖直姿态，按照左上，右上，右下，左下排序
+    if is_vertical:
+        # 按照角度排序，从左上角开始逆时针
+        sorted_idx = np.argsort(angles)
+        # 调整起始点，使第一个点为左上角
+        while angles[sorted_idx[0]] > -np.pi / 2 or angles[sorted_idx[0]] < -np.pi:
+            sorted_idx = np.roll(sorted_idx, 1)
+
+        sorted_box = box[sorted_idx]
+        logger.debug(f"竖直姿态排序后的四个角点: {sorted_box}")
+    else:
+        # 如果是水平姿态，按照上左，上右，下右，下左排序
+        # 需要旋转90度的调整，使其符合透视变换矩阵的期望
+        # 按照角度排序，从上左角开始逆时针
+        sorted_idx = np.argsort(angles)
+        # 调整起始点，使第一个点为上左角（相当于竖直姿态旋转90度后的左上角）
+        while angles[sorted_idx[0]] > 0 or angles[sorted_idx[0]] < -np.pi / 2:
+            sorted_idx = np.roll(sorted_idx, 1)
+
+        sorted_box = box[sorted_idx]
+        logger.debug(f"水平姿态排序后的四个角点: {sorted_box}")
+
+    return sorted_box
+
+
+@staticmethod
+def get_clockwise_box(boxes):
+    points = sorted(boxes, key=lambda x: x[0])
+    if points[1][1] > points[0][1]:
+        index_1 = 0
+        index_4 = 1
+    else:
+        index_1 = 1
+        index_4 = 0
+    if points[3][1] > points[2][1]:
+        index_2 = 2
+        index_3 = 3
+    else:
+        index_2 = 3
+        index_3 = 2
+
+    box = [points[index_1], points[index_2], points[index_3], points[index_4]]
+    return box

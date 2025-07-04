@@ -1,0 +1,6 @@
+app/models/*.onnx
+app/PictureSimilarity/weights
+__pycache__
+images
+app/test_pic_res/
+test/*
