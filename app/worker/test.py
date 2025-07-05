@@ -17,7 +17,8 @@ from step_processor import (
 
 
 def test_health():
-    url = "http://10.248.190.224:8123/health"
+    # url = "http://10.248.190.224:8123/health"
+    url = "http://10.248.190.243:8123/health"
     response = requests.get(url)
     print(response.text)
 
@@ -291,12 +292,12 @@ def test_all():
     taskid = "test-00000002"
     # test_pic_path = "test/test_pic/shelf_pic"
     # test_pic_path = r"test/test_pic/sh-east/"
-    test_pic_path = r"test/test_pic/sh-east-test-only"
+    test_pic_path = r"test/test_pic/sh-east"
 
     for shelfCode in sorted(os.listdir(test_pic_path)):
         for layer in sorted(os.listdir(os.path.join(test_pic_path, shelfCode))):
-            if layer != "02":
-                continue
+            # if layer != "02":
+            #     continue
             logger.info(f"======================shelfCode:{shelfCode},layer:{layer}")
             uuid_list = []
             cv_image_list = read_image_list(
