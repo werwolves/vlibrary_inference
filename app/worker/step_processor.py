@@ -68,7 +68,7 @@ def shelf_loc_infer(
     taskid: str = "test-00000000",
 ) -> dict[str, np.ndarray]:
     """
-    图书所在区域推理
+    图书所在区域推理 
     input:
         cv_image_list: 图片列表
         shelfCode: 书架编码
@@ -164,8 +164,9 @@ def overlap_area_infer(
         logger.debug(f"处理第 {i} 和第 {i + 1} 张图片的重叠区域")
 
         # 模型推理
+        #                                 dst                  src(以右边的图像作为参考图)
         xfeat_result = xfeat_model([cv_image_list[i], cv_image_list[i + 1]])
-        box = xfeat_result["box"]
+        box = xfeat_result["box"] # cv_image_list[i + 1] 不同于 cv_image_list[i] 的"独特"区域
         matrix = xfeat_result["matrix"]
         angle = xfeat_result["angle"]
 
@@ -180,9 +181,11 @@ def overlap_area_infer(
             not_overlap_area_dict[str(i + 1)] = None
             matrix_dict[str(i + 1)] = None
             # 第一张图无重叠区域，结果为整张图片的四个角
-    not_overlap_area_dict["0"] = np.float32(
-        [[0, 0], [0, 2160], [3840, 2160], [3840, 0]]
-    ).reshape(-1, 1, 2)
+    # not_overlap_area_dict["0"] = np.float32(
+    #     [[0, 0], [0, 2160], [3840, 2160], [3840, 0]]
+    # ).reshape(-1, 1, 2)
+    not_overlap_area_dict["0"] = [[0, 0], [0, 2160], [3840, 2160], [3840, 0]]
+    
     # 可视化处理结果
     if isShow:
         for i in range(len(cv_image_list)):
@@ -314,11 +317,28 @@ def book_spine_infer(
             continue
 
         # 模型推理
-        book_spine_boxs = book_spine_model(image)
+        #### ------------------- 裁剪有效的区域 begin -------------------
+        unique_zone_box = unique_area_dict[str(index)]
+        left, right = int(unique_zone_box[:,0].min()), int(unique_zone_box[:,0].max())
+        top, bottom = int(unique_zone_box[:,1].min()), int(unique_zone_box[:,1].max())
+        unique_image = image[top:bottom, left:right, :]
+        
+        
+        #### ------------------- 裁剪有效的区域 begin -------------------
+        book_spine_boxs = book_spine_model(unique_image)
+
         logger.debug(f"第 {index} 张图片检测到 {len(book_spine_boxs)} 个书脊")
 
         book_spine_boxes_dict[str(index)] = []
         for book_spine_box in book_spine_boxs:
+            #### -------------------还原裁剪之前的坐标系 begin -------------------
+            book_spine_box[:,0] = book_spine_box[:,0] + left
+            book_spine_box[:,1] = book_spine_box[:,1] + top
+            
+            
+            # cv2.polylines(image, [book_spine_box], isClosed=True, color=(0, 255, 0), thickness=3)
+
+        #### -------------------还原裁剪之前的坐标系 end -------------------
             # 判断书脊是否在书架区域
             # 书籍必须在书架区域内部，与书架区域相交是无效的
             if (
@@ -398,9 +418,15 @@ def book_spine_infer(
             )
 
             # 动态计算阈值 (设为平均值减去1个标准差)
-            threshold = max(
+            # threshold = max(
+            #     avg_height - std_dev, avg_height * 0.6
+            # )  # 但不低于平均值的60%
+            
+            threshold = min(
                 avg_height - std_dev, avg_height * 0.6
             )  # 但不低于平均值的60%
+            
+            
             logger.debug(f"第 {index} 张图片书脊框高度阈值: {threshold:.2f}")
 
             # 过滤掉明显小于阈值的框
@@ -721,7 +747,7 @@ def pair_bookinfo(
                 f.write("【识别结果】\n")
                 f.write(json.dumps(det_res, ensure_ascii=False, indent=2))
                 f.write(
-                    f"书脊 {index} 的书名匹配结果: {most_similar_bookname_dict.get(index, '')}\n"
+                    f"\n书脊 {index} 的书名匹配结果: {most_similar_bookname_dict.get(index, '')}\n"
                 )
                 f.write(
                     f"书脊 {index} 的索书号匹配结果: {most_similar_callno_dict.get(index, '')}\n"

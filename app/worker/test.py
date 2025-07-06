@@ -292,6 +292,7 @@ def test_all():
     taskid = "test-00000002"
     # test_pic_path = "test/test_pic/shelf_pic"
     # test_pic_path = r"test/test_pic/sh-east/"
+    # test_pic_path = r"test/test_pic/sh-east"
     test_pic_path = r"test/test_pic/sh-east"
 
     for shelfCode in sorted(os.listdir(test_pic_path)):
@@ -303,12 +304,36 @@ def test_all():
             cv_image_list = read_image_list(
                 os.path.join(test_pic_path, shelfCode, layer)
             )
+            
+            """
+            # 层架定位 矩形box
+            shelfLocInfer_area_dict["0"] =  array([[ 639,  450],
+                                                    [2621,  450],
+                                                    [2621, 1926],
+                                                    [ 639, 1926]])
+            shelfLocInfer_area_dict["1"] 
+            """
             shelfLocInfer_area_dict = shelf_loc_infer(
                 cv_image_list, shelfCode, layer, isShow, taskid
             )
+            """ 该图像唯一的区域 矩形box
+            第0个图像的区域为整图区域
+            第1个图像的区域为与0个图像无重叠区域
+            ...
+            not_overlap_area_dict["0"] = [[0., 0.],[0.,2160.],[3840., 2160.],[3840.,    0.]]     
+            
+            """
             not_overlap_area_dict, matrix_dict = overlap_area_infer(
                 cv_image_list, shelfCode, layer, isShow, taskid
             )
+            """ 矩形box
+            层架定位  交集  每个图像的唯一区域  = unique_area_dict
+            unique_area_dict["0"] = array([[ 639.,  450.],
+                                            [ 639., 1927.],
+                                            [2622., 1927.],
+                                            [2622.,  450.]], dtype=float32)
+            
+            """
             unique_area_dict = unique_area_calculate(
                 cv_image_list,
                 shelfCode,
@@ -318,6 +343,7 @@ def test_all():
                 isShow,
                 taskid,
             )
+            # 已优化 --- 采用剪切后的层架图像作为 书脊定位 推理的图像，然后再还原图像的坐标
             book_spine_boxes_dict = book_spine_infer(
                 cv_image_list,
                 shelfCode,
