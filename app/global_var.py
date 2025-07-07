@@ -9,10 +9,10 @@ from app import server_utils
 class GlobalVar:  # 全局变量类
     def __init__(self, config_dict):
         if server_utils.idDocker():
-            with open("./app/config.yaml", "r") as configFile:
+            with open("./app/config.yaml", "r", encoding='utf-8') as configFile:
                 configDict = yaml.load(configFile, Loader=yaml.Loader)
         else:
-            with open("./app/config-dev.yaml", "r") as configFile:
+            with open("./app/config-dev.yaml", "r", encoding='utf-8') as configFile:
                 configDict = yaml.load(configFile, Loader=yaml.Loader)
         global_var_dict = configDict["global_var"]
         self.parameters = self.initRotateMatrix(global_var_dict["robot_pic"])
@@ -23,6 +23,27 @@ class GlobalVar:  # 全局变量类
         self.level_4_cut = global_var_dict["robot_pic"]["level_4_cut"]
         self.level_5_cut = global_var_dict["robot_pic"]["level_5_cut"]
         self.level_6_cut = global_var_dict["robot_pic"]["level_6_cut"]
+        
+        self.layer_1_angle = int(global_var_dict["robot_pic"]["layer_1_angle"])
+        self.layer_2_angle = int(global_var_dict["robot_pic"]["layer_2_angle"])
+        self.layer_3_angle = int(global_var_dict["robot_pic"]["layer_3_angle"])
+        self.layer_4_angle = int(global_var_dict["robot_pic"]["layer_4_angle"])
+        self.layer_5_angle = int(global_var_dict["robot_pic"]["layer_5_angle"])
+        self.layer_6_angle = int(global_var_dict["robot_pic"]["layer_6_angle"])
+        self.layer_7_angle = int(global_var_dict["robot_pic"]["layer_7_angle"])     
+        angle_value =[0, 90, 180, 270]
+        assert self.layer_1_angle in angle_value
+        assert self.layer_2_angle in angle_value
+        assert self.layer_3_angle in angle_value
+        assert self.layer_4_angle in angle_value       
+        assert self.layer_5_angle in angle_value    
+        assert self.layer_6_angle in angle_value 
+        assert self.layer_7_angle in angle_value 
+        
+        
+        
+           
+        
         self.baseline_dict = global_var_dict["baseline"]
         self.robot_pic_dict = global_var_dict["robot_pic"]
         # self.barcodes, self.ocrtexts = self.initbookinfos(global_var_dict["baseline"])
@@ -95,7 +116,23 @@ class GlobalVar:  # 全局变量类
 
     def getAngleRange(self):
         return self.rotationAngleRange
-
+    
+    def get_layer_angle(self, layer):
+        if layer == 1:
+            return self.layer_1_angle
+        elif layer == 2:
+            return self.layer_2_angle
+        elif layer == 3:
+            return self.layer_3_angle
+        elif layer == 4:
+            return self.layer_4_angle
+        elif layer == 5:
+            return self.layer_5_angle
+        elif layer == 6:
+            return self.layer_6_angle
+        elif layer == 7:
+            return self.layer_7_angle
+        
     def getCutHeight(self, layer):
         if layer == 1:
             return self.level_1_cut

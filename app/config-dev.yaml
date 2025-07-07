@@ -32,6 +32,18 @@ global_var:
   robot_pic:
     width: 3840
     height: 2160
+    ## 由于不同的摄像头安装过程完全随机，所以拍摄出来的图像可能存在 0°(正向，是我们需要的角度) 90°(顺时针旋转了90°) 180°（顺时针旋转了180°） 270°（顺时针旋转了270°)） 四个角度，
+    ## 现在记录下每个摄像头的实际上的角度, 角度值必在 [0,90,180,270]中之一
+    
+    layer_1_angle: 180  # eg: 经过观察 1层摄像头的角度为180°
+    layer_2_angle: 180
+    layer_3_angle: 180
+    layer_4_angle: 180
+    layer_5_angle: 180
+    layer_6_angle: 180
+    layer_7_angle: 180
+
+
     rotationAngleRange: 30
     level_1_cut: 2160
     level_2_cut: 2160

@@ -19,10 +19,10 @@ class Models:
             model_config_dict: 模型配置字典
         """
         if server_utils.idDocker():
-            with open('./app/config.yaml', 'r') as configFile:
+            with open('./app/config.yaml', 'r', encoding='utf-8') as configFile:
                 configDict = yaml.load(configFile, Loader=yaml.Loader)
         else:
-            with open('./app/config-dev.yaml', 'r') as configFile:
+            with open('./app/config-dev.yaml', 'r', encoding='utf-8') as configFile:
                 configDict = yaml.load(configFile, Loader=yaml.Loader)
         model_config_dict = configDict['model']
         # 验证模型列表

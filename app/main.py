@@ -33,10 +33,10 @@ app = FastAPI()
 app.include_router(inference.router)
 
 if server_utils.idDocker():
-    with open('./app/config.yaml', 'r') as configFile:
+    with open('./app/config.yaml', 'r', encoding='utf-8') as configFile:
         configDict = yaml.load(configFile, Loader=yaml.Loader)
 else:
-    with open('./app/config-dev.yaml', 'r') as configFile:
+    with open('./app/config-dev.yaml', 'r', encoding='utf-8') as configFile:
         configDict = yaml.load(configFile, Loader=yaml.Loader)
 
 # 先打印格式化的配置

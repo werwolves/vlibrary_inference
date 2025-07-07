@@ -5,10 +5,10 @@ from celery import Celery
 from app import global_var, oss_init, redis_init, server_utils
 
 if server_utils.idDocker():
-    with open("./app/config.yaml", "r") as configFile:
+    with open("./app/config.yaml", "r", encoding='utf-8') as configFile:
         configDict = yaml.load(configFile, Loader=yaml.Loader)
 else:
-    with open("./app/config-dev.yaml", "r") as configFile:
+    with open("./app/config-dev.yaml", "r", encoding='utf-8') as configFile:
         configDict = yaml.load(configFile, Loader=yaml.Loader)
 print(configDict)
 global_var.init(configDict["global_var"])

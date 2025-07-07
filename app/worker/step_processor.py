@@ -35,6 +35,16 @@ def pre_process_taskinfo(
             cv_image_list.append(cv_image)
     return uniqueId, shelfCode, layer, cv_image_list
 
+def rotate_image(image:np.ndarray, angle:int) -> np.ndarray:
+    if angle == 0:
+        return image
+    elif angle == 90:
+        return np.rot90(image, 1) # 需要逆时针旋转 90 °
+    elif angle == 180:
+        return np.rot90(image, 2) # 需要逆时针旋转 180 °
+    elif angle == 270:
+        return np.rot90(image, 3) # 需要逆时针旋转 270 °
+
 
 def pre_process_cv_image(
     cv_image_list: list[np.ndarray],
@@ -50,6 +60,9 @@ def pre_process_cv_image(
                 cv_image_list[i][cut_height:2160, 0:3840] = (0, 0, 0)
     if needRotate:
         for i in range(len(cv_image_list)):
+            angle = global_var.globalVar.get_layer_angle(layer)
+            cv_image_list[i] = rotate_image(cv_image_list[i], angle)
+
             if shelfCode in global_var.globalVar.get_rotate_line() and layer in [
                 1,
                 2,
