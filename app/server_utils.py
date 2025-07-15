@@ -191,7 +191,7 @@ def get_not_overlap_area(cv_image1, cv_image2):
 
 
 @staticmethod
-def is_within_unique_area(book_spine_box, unique_area):
+def is_within_unique_area(book_spine_box, unique_area, iou_ratio=0.95):
     if unique_area is None:
         return 0
     """
@@ -239,7 +239,8 @@ def is_within_unique_area(book_spine_box, unique_area):
     # 根据重叠比例判断位置关系
     if intersection_area == 0:
         return 0  # 完全不在区域内
-    elif intersection_area >= book_spine_area * 0.95:  # 允许5%的误差
+    # elif intersection_area >= book_spine_area * 0.95:  # 允许5%的误差
+    elif intersection_area >= book_spine_area * iou_ratio:  # 允许5%的误差
         return 2  # 完全在区域内
     else:
         return 1  # 部分在区域内

@@ -100,28 +100,30 @@ def shelf_loc_infer(
         logger.debug(f"处理第 {index} 张图片")
         # 模型推理
         shelfLocData = model(image)
-        logger.debug(f"第 {index} 张图片推理得到 {len(shelfLocData)} 个结果")
+        logger.debug(f"第 {index} 张图片层架定位得到 {len(shelfLocData)} 个结果")
 
         # 处理推理结果
         if len(shelfLocData) > 1:
-            logger.debug(f"第 {index} 张图片有多个推理结果，进行特殊处理")
+            logger.debug(f"第 {index} 张图片层架定位有多个推理结果，进行特殊处理")
             if index == 0:
-                logger.debug("第一张图片，使用最后一个推理结果")
+                logger.debug("第一张图片，层架定位使用最后一个推理结果")
                 shelfLocInfer_area_dict[str(index)] = shelfLocData[-1]
             elif index == len(cv_image_list) - 1:
-                logger.debug("最后一张图片，使用第一个推理结果")
+                logger.debug("最后一张图片，层架定位使用第一个推理结果")
                 shelfLocInfer_area_dict[str(index)] = shelfLocData[0]
             else:
-                logger.debug("中间图片，合并第一个和最后一个推理结果")
+                logger.debug("中间图片，层架定位使用合并第一个和最后一个推理结果")
                 shelfLocInfer_area_dict[str(index)] = server_utils.merge_boxes(
                     shelfLocData[0], shelfLocData[-1]
                 )
         elif len(shelfLocData) == 1:
-            logger.debug(f"第 {index} 张图片只有一个推理结果")
+            logger.debug(f"第 {index} 张图片层架定位只有一个推理结果")
             shelfLocInfer_area_dict[str(index)] = shelfLocData[0]
         else:
-            logger.warning(f"第 {index} 张图片没有推理结果")
-            shelfLocInfer_area_dict[str(index)] = None
+            logger.warning(f"第 {index} 张图片层架定位没有推理结果")
+            # shelfLocInfer_area_dict[str(index)] = None
+            img_h, img_w = image.shape[:2]
+            shelfLocInfer_area_dict[str(index)] = np.array([[0, 0], [img_w, 0], [img_w, img_h], [0, img_h] ],np.int32)
 
     # 可视化处理结果
     if isShow:
@@ -383,8 +385,8 @@ def book_spine_infer(
                         for book_spine_box_tmp in book_spine_boxes_dict[str(index - 1)]:
                             # 如果重叠，则删除上一张图片的书脊
                             if server_utils.is_within_unique_area(
-                                book_spine_box_tmp, points_in_A
-                            ) in [1, 2]:
+                                book_spine_box_tmp, points_in_A, iou_ratio=0.90
+                            ) in [2]:    # [1, 2]:
                                 logger.debug(
                                     f"发现重叠书脊，从第 {index - 1} 张图片中移除"
                                 )
@@ -601,14 +603,15 @@ def ocr_spine_infer(
         ocr_spine_boxes_dict: 书脊OCR结果字典，key为图片索引，value为该图片中检测到的书脊OCR结果列表
     """
     ocr_spine_boxes_dict: dict[str, dict[str, dict[str, str]]] = {}
-    callnodet_model = models.get_model("Callnodet")
-    faiss_model = models.get_model("Faiss")
+    callnodet_model = models.get_model("Callnodet") # ser模型
+    faiss_model = models.get_model("Faiss") # faiss模型
     for index, image in enumerate(book_spine_boxes_dict.values()):
-        det_res = callnodet_model(image)  # 报错
-        logger.info(f"index:{index}, det_res:{det_res}")
-        if det_res.get("callno") != "":
+        raw_ocr_ser_res = callnodet_model(image)  # ocr + ser模型推理
+        logger.info(f"index:{index}, raw_ocr_ser_res:{raw_ocr_ser_res}")
+        # *** 以索书号为主体，检索出与之相似的索书号，附加书名、条码
+        if raw_ocr_ser_res.get("callno") != "":
             callno_text_similar = faiss_model(
-                {"text": det_res.get("callno"), "type": "callno"}
+                {"text": raw_ocr_ser_res.get("callno"), "type": "callno"}
             )
         else:
             callno_text_similar = {
@@ -616,9 +619,10 @@ def ocr_spine_infer(
                 "barcode_dict": {},
                 "callno_dict": {},
             }
-        if det_res.get("title") != "":
+        # *** 以题名为主体，检索出与之相似的题名，附加索书号、条码
+        if raw_ocr_ser_res.get("title") != "":
             book_spine_text_similar = faiss_model(
-                {"text": det_res.get("title"), "type": "bookname"}
+                {"text": raw_ocr_ser_res.get("title"), "type": "bookname"}
             )
         else:
             book_spine_text_similar = {
@@ -626,13 +630,15 @@ def ocr_spine_infer(
                 "barcode_dict": {},
                 "callno_dict": {},
             }
-        if det_res.get("callno") == "" and det_res.get("title") == "":
+        # *** 如果 题名和索书号 都为空，则跳过（这本书没法识别，就当它没在书架上。。。）  
+        if raw_ocr_ser_res.get("callno") == "" and raw_ocr_ser_res.get("title") == "":
             logger.info(f"index:{index}, 书名和索书号均为空，跳过")
             continue
+        # 记录下 这本书的 识别结果 + 索书号搜索结果 + 书名搜索结果
         ocr_spine_boxes_dict[str(index)] = {
-            "det_res": det_res,
-            "callno": callno_text_similar,
-            "bookname": book_spine_text_similar,
+            "raw_ocr_ser_res": raw_ocr_ser_res,                      # ocr + ser结果
+            "callno_search_res": callno_text_similar,        # 索书号搜索结果, 与索书号相似的前20本书，对应的（书名、条码、 索书号） 信息
+            "bookname_search_res": book_spine_text_similar,  # 书名搜索结果, 与书名相似的前20本书，对应的（书名、条码、 索书号） 信息
         }
     # 可视化处理结果
     if isShow:
@@ -646,27 +652,27 @@ def ocr_spine_infer(
             f.write(f"任务ID: {taskid}\n")
             f.write(f"总检测书脊数: {len(book_spine_boxes_dict)}\n\n")
 
-            for index, image in enumerate(book_spine_boxes_dict.values()):
+            for index, image in enumerate(book_spine_boxes_dict.values()): # 遍历所有书脊图像
                 if str(index) in ocr_spine_boxes_dict:
                     f.write(f"===== 书脊 {index} =====\n")
 
                     # 获取当前书脊的OCR结果
                     ocr_result = ocr_spine_boxes_dict[str(index)]
-                    det_res = ocr_result.get("det_res", {})
+                    det_res = ocr_result.get("raw_ocr_ser_res", {})   # ===================> ocr + ser 结果
                     # 提取索书号和书名信息
-                    callno_info = ocr_result.get("callno", {})
-                    bookname_info = ocr_result.get("bookname", {})
+                    callno_search_info = ocr_result.get("callno_search_res", {}) #
+                    bookname_search_info = ocr_result.get("bookname_search_res", {})
 
                     # 基本信息
-                    f.write("【识别结果】\n")
+                    f.write("【raw ocr+ser 识别结果】\n")
                     f.write(json.dumps(det_res, ensure_ascii=False, indent=2))
 
                     # 详细信息（格式化后的JSON）
-                    f.write("\n【详细信息】\n")
+                    f.write("\n【详细匹配信息】\n")
                     f.write("索书号匹配结果:\n")
-                    f.write(json.dumps(callno_info, ensure_ascii=False, indent=2))
+                    f.write(json.dumps(callno_search_info, ensure_ascii=False, indent=2))
                     f.write("\n\n书名匹配结果:\n")
-                    f.write(json.dumps(bookname_info, ensure_ascii=False, indent=2))
+                    f.write(json.dumps(bookname_search_info, ensure_ascii=False, indent=2))
                     f.write("\n\n" + "=" * 50 + "\n\n")
 
             # 添加汇总信息
@@ -696,36 +702,61 @@ def pair_bookinfo(
     most_similar_bookname_dict = {}
     most_similar_callno_dict = {}
     for key, value in ocr_spine_boxes_dict.items():
-        det_res = value.get("det_res", {})
-        callno_info = value.get("callno", {})
-        bookname_info = value.get("bookname", {})
+        raw_ocr_ser_res = value.get("raw_ocr_ser_res", {})          # ocr + ser结果
+        callno_search_res = value.get("callno_search_res", {})      # 索书号搜索结果, 与索书号相似的前20本书，对应的（书名、条码、 索书号） 信息
+        bookname_search_res = value.get("bookname_search_res", {})  # 书名搜索结果, 与书名相似的前20本书，对应的（书名、条码、 索书号） 信息
         logger.info(
-            f"key:{key}, \n det_res:{det_res}, \n callno_info:{callno_info}, \n bookname_info:{bookname_info}"
+            f"key:{key}, \n raw_ocr_ser_res:{raw_ocr_ser_res}, \n callno_search_res:{callno_search_res}, \n bookname_search_res:{bookname_search_res}"
         )
-        if (
-            len(callno_info.get("bookname_dict", {})) > 0
-            and len(bookname_info.get("bookname_dict", {})) > 0
-        ):
-            #     bookname_list = list(callno_info.get("bookname_dict", {}).values())
-            #     callno_list = list(callno_info.get("callno_dict", {}).values())
-            # elif len(bookname_info.get("bookname_dict", {})) > 0:
-            bookname_list = list(bookname_info.get("bookname_dict", {}).values())
-            callno_list = list(bookname_info.get("callno_dict", {}).values())
+        ## ------------------------------ 重新编写 7.15 ----------------------------------
+        if len(bookname_search_res.get("bookname_dict", {})) > 0 :
+            # 书名匹配有结果===>优先匹配书名
+            bookname_list = list(bookname_search_res.get("bookname_dict", {}).values()) 
+            callno_list = list(bookname_search_res.get("callno_dict", {}).values())
+        
+        elif len(callno_search_res.get("bookname_dict", {})) > 0:
+            # 索书号匹配有结果
+            bookname_list = list(callno_search_res.get("bookname_dict", {}).values()) 
+            callno_list = list(callno_search_res.get("callno_dict", {}).values())
+            
+            
+            
         else:
             logger.info(f"key:{key}, 书名和索书号均为空，跳过")
             continue
+        
+        
+        
+        
+        
+        ## ---------------------------原先的代码（含bug）-------------------------------
+        # if (
+        #     len(callno_search_res.get("bookname_dict", {})) > 0
+        #     and len(bookname_search_res.get("bookname_dict", {})) > 0
+        # ):
+        #     #     bookname_list = list(callno_info.get("bookname_dict", {}).values())
+        #     #     callno_list = list(callno_info.get("callno_dict", {}).values())
+        #     # elif len(bookname_info.get("bookname_dict", {})) > 0:
+        #     bookname_list = list(bookname_search_res.get("bookname_dict", {}).values())
+        #     callno_list = list(bookname_search_res.get("callno_dict", {}).values()) # 书名搜索结果对应的索书号， 这里感觉不太合理
+        # else:
+        #     logger.info(f"key:{key}, 书名和索书号均为空，跳过")
+        #     continue
+        ## ----------------------------------------------------------
+        
+        
         # most_similar_index = textsimi_model(
         #     (
         #         [det_res["title"]],
         #         bookname_list,
         #     )
         # )
-        if det_res["title"] in bookname_list:
-            most_similar_index = bookname_list.index(det_res["title"])
+        if raw_ocr_ser_res["title"] in bookname_list:   # 如果ocr+ser 获得的 题名 在 搜索的 题名列表中，则直接使用
+            most_similar_index = bookname_list.index(raw_ocr_ser_res["title"])
         else:
             most_similar_index = textsimi_model(
                 (
-                    [det_res["callno"]],
+                    [raw_ocr_ser_res["callno"]],
                     callno_list,
                 )
             )
@@ -733,13 +764,13 @@ def pair_bookinfo(
         most_similar_callno = callno_list[most_similar_index]
         logger.info(f"most_similar_bookname:{most_similar_bookname}")
         logger.info(f"most_similar_callno:{most_similar_callno}")
-        most_similar_bookname_dict[key] = most_similar_bookname
-        most_similar_callno_dict[key] = most_similar_callno
+        most_similar_bookname_dict[key] = most_similar_bookname  # 这本书 经过 ocr+ser+匹配 的最终结果，对应的书名
+        most_similar_callno_dict[key] = most_similar_callno      # 这本书 经过 ocr+ser+匹配 的最终结果，对应的索书号
     # 可视化处理结果
     if isShow:
         output_folder = f"test/test_pic_res/{taskid}/{shelfCode}/{layer}"
         os.makedirs(output_folder, exist_ok=True)
-        output_path = f"{output_folder}/ocr_spine.txt"
+        output_path = f"{output_folder}/ocr_spine_pair_bookinfo.txt"
         with open(output_path, "w", encoding="utf-8") as f:
             f.write("=== OCR识别结果汇总 ===\n")
             f.write(f"书架编码: {shelfCode}\n")
@@ -751,26 +782,26 @@ def pair_bookinfo(
 
                 # 获取当前书脊的OCR结果
                 ocr_result = ocr_spine_boxes_dict[str(index)]
-                det_res = ocr_result.get("det_res", {})
+                det_res = ocr_result.get("raw_ocr_ser_res", {})
                 # 提取索书号和书名信息
-                callno_info = ocr_result.get("callno", {})
-                bookname_info = ocr_result.get("bookname", {})
+                callno_search_res = ocr_result.get("callno_search_res", {})
+                bookname_search_res = ocr_result.get("bookname_search_res", {})
 
                 # 基本信息
                 f.write("【识别结果】\n")
                 f.write(json.dumps(det_res, ensure_ascii=False, indent=2))
                 f.write(
-                    f"\n书脊 {index} 的书名匹配结果: {most_similar_bookname_dict.get(index, '')}\n"
+                    f"\n书脊 {index} 的书名最终的匹配结果===>: {most_similar_bookname_dict.get(index, '')}\n"
                 )
                 f.write(
-                    f"书脊 {index} 的索书号匹配结果: {most_similar_callno_dict.get(index, '')}\n"
+                    f"书脊 {index} 的索书号最终的匹配结果===>: {most_similar_callno_dict.get(index, '')}\n"
                 )
                 # 详细信息（格式化后的JSON）
                 f.write("\n【详细信息】\n")
                 f.write("索书号匹配结果:\n")
-                f.write(json.dumps(callno_info, ensure_ascii=False, indent=2))
+                f.write(json.dumps(callno_search_res, ensure_ascii=False, indent=2))
                 f.write("\n\n书名匹配结果:\n")
-                f.write(json.dumps(bookname_info, ensure_ascii=False, indent=2))
+                f.write(json.dumps(bookname_search_res, ensure_ascii=False, indent=2))
                 f.write("\n\n" + "=" * 50 + "\n\n")
 
             # 添加汇总信息

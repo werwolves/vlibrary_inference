@@ -3,7 +3,8 @@ server:
 model:
   base_config:
     # base_address: "http://10.248.190.224:8123/api/v1/models"
-    base_address: "http://10.248.190.243:8123/api/v1/models"
+    base_address: "http://10.248.190.243:8123/api/v1/models"  # 模型训练服务器
+    # base_address: "http://10.248.190.224:8123/api/v1/models"
     suffix: "/predict"
     timeout: 60
   model_list:
@@ -51,36 +52,13 @@ global_var:
     level_4_cut: 2160
     level_5_cut: 2160
     level_6_cut: 2160
+    # 作为保留字段
     rotate_line:
       - '0105'
-      - '0106'
-      - '0107'
-      - '0108'
-      - '0109'
-      - '0110'
-      - '0111'
-      - '0112'
-      - '0113'
-      - '0114'
-      - '0115'
-      - '0116'
-      - '0117'
-      - '0118'
-      - '0119'
-      - '0120'
-      - '0307'
-      - '0308'
-      - '0309'
-      - '0310'
-      - '0311'
-      - '0312'
-      - '0313'
-      - '0314'
-      - '0315'
-      - '0316'
-      - '0317'
+
   baseline:
-    address: 'http://10.248.190.224:8080'
+    # address: 'http://10.248.190.224:8080' # vlibrary-deploy -- 好像是上图东馆
+    address: 'http://10.248.190.125:8080' # 合肥图书馆
     feature_url: '/feature/get'
     upload_result_url: '/robot/upload_robot_decode_result'
     select_uid_url: '/feature/getByCallno?callno='
