@@ -29,7 +29,7 @@ def main_process(paramsFromRobot):
     decode_result = []
     for index, pictureVO in enumerate(paramsFromRobot.pictureVOs):
         cv_image_raw = oss_init.oss.get_picture_from_oss(pictureVO.url)
-        cv_image_raw = cv2.rotate(cv_image_raw, cv2.ROTATE_90_COUNTERCLOCKWISE)
+        # cv_image_raw = cv2.rotate(cv_image_raw, cv2.ROTATE_90_COUNTERCLOCKWISE) # 适应机器人拍照为正向图像，无需再做旋转 2025-7-16
         # cv_image_raw = cv2.rotate(cv_image_raw, cv2.ROTATE_90_CLOCKWISE)
         # cv_image_raw = cv2.flip(cv_image_raw, -1)
         cut_height = global_var.globalVar.getCutHeight(layer)
