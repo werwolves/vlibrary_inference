@@ -708,60 +708,115 @@ def pair_bookinfo(
         logger.info(
             f"key:{key}, \n raw_ocr_ser_res:{raw_ocr_ser_res}, \n callno_search_res:{callno_search_res}, \n bookname_search_res:{bookname_search_res}"
         )
-        ## ------------------------------ 重新编写 7.15 ----------------------------------
-        if len(bookname_search_res.get("bookname_dict", {})) > 0 :
+        ## ------------------------------ 重新编写 7.15 -- 7.17增强----------------------------------
+        ### ---------------- 题名不为空 ---------------------
+        bookname_list_bytitle,callno_list_bytitle,bookname_list_bycallno,callno_list_bycallno = [],[],[],[]
+        if len(bookname_search_res.get("bookname_dict", {})) > 0:
             # 书名匹配有结果===>优先匹配书名
-            bookname_list = list(bookname_search_res.get("bookname_dict", {}).values()) 
-            callno_list = list(bookname_search_res.get("callno_dict", {}).values())
+            bookname_list_bytitle = list(bookname_search_res.get("bookname_dict", {}).values()) 
+            callno_list_bytitle  = list(bookname_search_res.get("callno_dict", {}).values())
         
-        elif len(callno_search_res.get("bookname_dict", {})) > 0:
+        if len(callno_search_res.get("bookname_dict", {})) > 0:
             # 索书号匹配有结果
-            bookname_list = list(callno_search_res.get("bookname_dict", {}).values()) 
-            callno_list = list(callno_search_res.get("callno_dict", {}).values())
+            bookname_list_bytitle.extend(list(callno_search_res.get("bookname_dict", {}).values()))
+            callno_list_bytitle.extend(list(callno_search_res.get("callno_dict", {}).values()))
+            
+        ### ----------------- 索书号不为空 -----------------
+        if len(bookname_search_res.get("callno_dict", {})) > 0:
+            # 书名匹配有结果===>优先匹配书名
+            bookname_list_bycallno = list(bookname_search_res.get("bookname_dict", {}).values()) 
+            callno_list_bycallno  = list(bookname_search_res.get("callno_dict", {}).values())
+        
+        if len(callno_search_res.get("callno_dict", {})) > 0:
+            # 索书号匹配有结果
+            bookname_list_bycallno.extend(list(callno_search_res.get("bookname_dict", {}).values()))
+            callno_list_bycallno.extend(list(callno_search_res.get("callno_dict", {}).values()))    
             
             
-            
-        else:
+        if len(bookname_search_res.get("bookname_dict", {})) == len(bookname_search_res.get("bookname_dict", {})) == len(bookname_search_res.get("callno_dict", {})) == len(callno_search_res.get("callno_dict", {}))==0:
             logger.info(f"key:{key}, 书名和索书号均为空，跳过")
             continue
-        
-        
-        
-        
-        
-        ## ---------------------------原先的代码（含bug）-------------------------------
-        # if (
-        #     len(callno_search_res.get("bookname_dict", {})) > 0
-        #     and len(bookname_search_res.get("bookname_dict", {})) > 0
-        # ):
-        #     #     bookname_list = list(callno_info.get("bookname_dict", {}).values())
-        #     #     callno_list = list(callno_info.get("callno_dict", {}).values())
-        #     # elif len(bookname_info.get("bookname_dict", {})) > 0:
-        #     bookname_list = list(bookname_search_res.get("bookname_dict", {}).values())
-        #     callno_list = list(bookname_search_res.get("callno_dict", {}).values()) # 书名搜索结果对应的索书号， 这里感觉不太合理
-        # else:
-        #     logger.info(f"key:{key}, 书名和索书号均为空，跳过")
-        #     continue
-        ## ----------------------------------------------------------
-        
-        
-        # most_similar_index = textsimi_model(
-        #     (
-        #         [det_res["title"]],
-        #         bookname_list,
-        #     )
-        # )
-        if raw_ocr_ser_res["title"] in bookname_list:   # 如果ocr+ser 获得的 题名 在 搜索的 题名列表中，则直接使用
-            most_similar_index = bookname_list.index(raw_ocr_ser_res["title"])
+            
+            
+        if raw_ocr_ser_res["title"] in bookname_list_bytitle:
+            most_similar_index = bookname_list_bytitle.index(raw_ocr_ser_res["title"])
+            most_similar_bookname = raw_ocr_ser_res["title"]
+            most_similar_callno = callno_list_bytitle[most_similar_index]
+        elif raw_ocr_ser_res["title"] in bookname_list_bycallno:
+            most_similar_index = bookname_list_bycallno.index(raw_ocr_ser_res["title"])
+            most_similar_bookname = raw_ocr_ser_res["title"]
+            most_similar_callno = callno_list_bycallno[most_similar_index]
+        elif raw_ocr_ser_res["callno"] in callno_list_bytitle:    
+            most_similar_index = callno_list_bytitle.index(raw_ocr_ser_res["callno"])
+            most_similar_bookname = bookname_list_bytitle[most_similar_index]
+            most_similar_callno = raw_ocr_ser_res["callno"]
+        elif raw_ocr_ser_res["callno"] in callno_list_bycallno: 
+            most_similar_index = callno_list_bycallno.index(raw_ocr_ser_res["callno"])
+            most_similar_bookname = bookname_list_bycallno[most_similar_index]
+            most_similar_callno = raw_ocr_ser_res["callno"]
         else:
-            most_similar_index = textsimi_model(
-                (
-                    [raw_ocr_ser_res["callno"]],
-                    callno_list,
-                )
-            )
-        most_similar_bookname = bookname_list[most_similar_index]
-        most_similar_callno = callno_list[most_similar_index]
+            # ocr+ser 识别得到的 tile 和 callno 都没有完美的匹配到标签值
+            if callno_list_bytitle != []:
+                most_similar_index = textsimi_model(
+                    (
+                        [raw_ocr_ser_res["callno"]],
+                        callno_list_bytitle,
+                    ) )
+                most_similar_bookname = bookname_list_bytitle[most_similar_index]
+                most_similar_callno = callno_list_bytitle[most_similar_index]
+            
+            elif callno_list_bycallno != []:
+                most_similar_index = textsimi_model(
+                    (
+                        [raw_ocr_ser_res["callno"]],
+                        callno_list_bycallno,
+                    ) )
+                most_similar_bookname = bookname_list_bycallno[most_similar_index]
+                most_similar_callno = callno_list_bycallno[most_similar_index]
+                
+                
+            elif bookname_list_bytitle != []:
+                most_similar_index = textsimi_model(
+                    (
+                        [raw_ocr_ser_res["title"]],
+                        bookname_list_bytitle,
+                    ) )
+                most_similar_bookname = bookname_list_bytitle[most_similar_index]
+                most_similar_callno = callno_list_bytitle[most_similar_index]
+                 
+                
+                               
+            elif bookname_list_bycallno != []:
+                most_similar_index = textsimi_model(
+                    (
+                        [raw_ocr_ser_res["title"]],
+                        bookname_list_bycallno,
+                    ) )       
+                most_similar_bookname = bookname_list_bycallno[most_similar_index]
+                most_similar_callno = callno_list_bycallno[most_similar_index]
+                
+                
+                
+                
+                         
+            else:
+                logger.info(f"key:{key},找不到任何匹配项，跳过.........")
+                continue
+
+        
+        
+
+        # if raw_ocr_ser_res["title"] in bookname_list:   # 如果ocr+ser 获得的 题名 在 搜索的 题名列表中，则直接使用
+        #     most_similar_index = bookname_list.index(raw_ocr_ser_res["title"])
+        # else:
+        #     most_similar_index = textsimi_model(
+        #         (
+        #             [raw_ocr_ser_res["callno"]],
+        #             callno_list,
+        #         )
+        #     )
+        # most_similar_bookname = bookname_list[most_similar_index]
+        # most_similar_callno = callno_list[most_similar_index]
         logger.info(f"most_similar_bookname:{most_similar_bookname}")
         logger.info(f"most_similar_callno:{most_similar_callno}")
         most_similar_bookname_dict[key] = most_similar_bookname  # 这本书 经过 ocr+ser+匹配 的最终结果，对应的书名
