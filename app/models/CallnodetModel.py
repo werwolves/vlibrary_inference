@@ -77,6 +77,8 @@ class CallnodetModel(BaseModel[Dict, Dict]):
                 else:
                     tmp_callno_str_list.append(callno_item["transcription"])
             callno_str = "/".join(tmp_callno_str_list)
+            if callno_str.startswith("1"):
+                callno_str = 'I' + callno_str[1:]
         return {
             "title": title_str,
             "callno": callno_str,
