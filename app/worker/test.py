@@ -289,21 +289,21 @@ def test_ocr_spine_infer_single():
 
 def test_all():
     isShow = True
-    taskid = "test-00000004"
+    taskid = "test-00000009"
     # test_pic_path = "test/test_pic/shelf_pic"
     # test_pic_path = r"test/test_pic/sh-east/"
     # test_pic_path = r"test/test_pic/sh-east"
     # test_pic_path = r"test/test_pic/sh-east"
-    test_pic_path = r"test/test_pic/hefei"
+    # test_pic_path = r"test/test_pic/hefei_7_17"
     # test_pic_path = r"test/test_pic/hefei-rg-7-11"
-
+    test_pic_path = r"test/test_pic/hefei_tot/7_17"
     for shelfCode in sorted(os.listdir(test_pic_path)):
-        if shelfCode != "08013001001":
-            continue
+        # if shelfCode != "08013001001":
+        #     continue
         
         for layer in sorted(os.listdir(os.path.join(test_pic_path, shelfCode))):
-            if layer != "01":
-                continue
+            # if layer != "01":
+            #     continue
             logger.info(f"======================shelfCode:{shelfCode},layer:{layer}")
             uuid_list = []
             cv_image_list = read_image_list(
@@ -382,22 +382,22 @@ def test_all():
             """
             most_similar_callno_dict:{"0":"callno内容","1":"callno内容",....}
             """
-            for key, value in most_similar_callno_dict.items():
-                this_callno_match_uid_flag = False
-                uuid_ready_list = get_uuid(value)  # 求该索书号对应的uid列表
-                for uuid in uuid_ready_list:
-                    if uuid in uuid_list and len(uuid_ready_list) > 1:
-                        # logger.info(f"uuid:{uuid} is used...")
-                        continue
-                    else:
-                        uuid_list.append(uuid)
-                        this_callno_match_uid_flag = True
-                        break
-                if not this_callno_match_uid_flag:  
-                    logger.info(f"序号为{key}的图书, 无法匹配到uid")
-            logger.info(f"uuid_list:{uuid_list}")
-            logger.info(f"most_similar_callno_dict_len:{len(most_similar_callno_dict)}")
-            logger.info(f"uuid_list_len:{len(uuid_list)}")
+            # for key, value in most_similar_callno_dict.items():
+            #     this_callno_match_uid_flag = False
+            #     uuid_ready_list = get_uuid(value)  # 求该索书号对应的uid列表
+            #     for uuid in uuid_ready_list:
+            #         if uuid in uuid_list and len(uuid_ready_list) > 1:
+            #             # logger.info(f"uuid:{uuid} is used...")
+            #             continue
+            #         else:
+            #             uuid_list.append(uuid)
+            #             this_callno_match_uid_flag = True
+            #             break
+            #     if not this_callno_match_uid_flag:  
+            #         logger.info(f"序号为{key}的图书, 无法匹配到uid")
+            # logger.info(f"uuid_list:{uuid_list}")
+            # logger.info(f"most_similar_callno_dict_len:{len(most_similar_callno_dict)}")
+            # logger.info(f"uuid_list_len:{len(uuid_list)}")
 
 
 if __name__ == "__main__":

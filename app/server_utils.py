@@ -2,7 +2,7 @@ import base64
 import logging
 import os
 import time
-
+from collections import Counter
 import cv2
 import Levenshtein
 import numpy as np
@@ -88,7 +88,11 @@ def print_config(config_dict, indent=0):
     )
 
 
-@staticmethod
+def common_chars_length_with_dup(a: str, b: str) -> int:
+    ca, cb = Counter(a), Counter(b)
+    return sum(min(ca[c], cb[c]) for c in ca if c in cb)
+
+# @staticmethod
 def get_overlap_area(cv_image1_for_overlap, cv_image2_for_overlap):
     # 获取两张图片的交集区域
     gray1 = cv2.cvtColor(cv_image1_for_overlap, cv2.COLOR_BGR2GRAY)
@@ -152,7 +156,7 @@ def get_overlap_area(cv_image1_for_overlap, cv_image2_for_overlap):
         return None
 
 
-@staticmethod
+# @staticmethod
 def get_not_overlap_area(cv_image1, cv_image2):
     """
     计算两张图片的非重叠区域
@@ -190,7 +194,7 @@ def get_not_overlap_area(cv_image1, cv_image2):
     ), trans_matrix
 
 
-@staticmethod
+# @staticmethod
 def is_within_unique_area(book_spine_box, unique_area, iou_ratio=0.95):
     if unique_area is None:
         return 0
@@ -246,31 +250,31 @@ def is_within_unique_area(book_spine_box, unique_area, iou_ratio=0.95):
         return 1  # 部分在区域内
 
 
-@staticmethod
+# @staticmethod
 def get_box_center_x(box):
     """获取书脊框的中心x坐标"""
     return np.mean(box[:, 0])
 
 
-@staticmethod
+# @staticmethod
 def get_box_center(box):
     """获取书脊框的中心坐标"""
     return np.mean(box, axis=0)
 
 
-@staticmethod
+# @staticmethod
 def get_box_center_y(box):
     """获取书脊框的中心y坐标"""
     return np.mean(box[:, 1])
 
 
-@staticmethod
+# @staticmethod
 def cal_distance(point1, point2):
     """计算两个点之间的距离"""
     return np.linalg.norm(point1 - point2)
 
 
-@staticmethod
+# @staticmethod
 def get_k_b(p1, p2):
     logger.debug(f"p1: {p1}, p2: {p2}")
     """根据两点求函数"""
@@ -289,7 +293,7 @@ def get_k_b(p1, p2):
         return k, b
 
 
-@staticmethod
+# @staticmethod
 def crop_book_spine_fixed(
     cv_image: np.ndarray, book_spine_box_list: list[np.ndarray]
 ) -> np.ndarray:
@@ -370,7 +374,7 @@ def crop_book_spine_fixed(
     return cropped_images
 
 
-@staticmethod
+# @staticmethod
 def crop_book_spine(
     cv_image: np.ndarray, book_spine_box_list: list[np.ndarray]
 ) -> list[np.ndarray]:
@@ -464,7 +468,7 @@ def crop_book_spine(
     return cropped_images
 
 
-@staticmethod
+# @staticmethod
 def crop_callno_image(cv_image, callno_box_list):
     """
     从原图中裁剪出索书号图像
@@ -517,7 +521,7 @@ def crop_callno_image(cv_image, callno_box_list):
     return cropped_images
 
 
-@staticmethod
+# @staticmethod
 def jaccard_similarity(str1, str2):
     """
     计算两个字符串的Jaccard相似度
@@ -539,7 +543,7 @@ def jaccard_similarity(str1, str2):
     return intersection_size / union_size
 
 
-@staticmethod
+# @staticmethod
 def merge_boxes(box1, box2):
     """
     合并两个矩形框
@@ -564,7 +568,7 @@ def merge_boxes(box1, box2):
     )
 
 
-@staticmethod
+# @staticmethod
 def get_intersection_area(cv_image, area1, area2):
     """
     计算两个区域的交集区域
@@ -601,7 +605,7 @@ def get_intersection_area(cv_image, area1, area2):
     return np.float32([[x, y], [x, y + h], [x + w, y + h], [x + w, y]]).reshape(-1, 2)
 
 
-@staticmethod
+# @staticmethod
 def transform_points_to_source(points_in_B, H):
     """
     将图像B中的点坐标变换回图像A中的对应坐标
@@ -628,7 +632,7 @@ def transform_points_to_source(points_in_B, H):
     return points_in_A
 
 
-@staticmethod
+# @staticmethod
 def find_key(dict, value):
     """
     从字典中查找键值对
@@ -638,7 +642,7 @@ def find_key(dict, value):
             return key
 
 
-@staticmethod
+# @staticmethod
 def get_box_height(box):
     """
     计算书脊框的高度
@@ -666,7 +670,7 @@ def get_box_height(box):
     return (distances[2] + distances[3]) / 2
 
 
-@staticmethod
+# @staticmethod
 def get_box_width(box):
     """
     计算书脊框的宽度
@@ -693,7 +697,7 @@ def get_box_width(box):
     return (distances[0] + distances[1]) / 2
 
 
-@staticmethod
+# @staticmethod
 def sort_corners(box: np.ndarray) -> np.ndarray:
     """
     对书脊框的四个顶点进行排序
@@ -771,7 +775,7 @@ def sort_corners(box: np.ndarray) -> np.ndarray:
     return sorted_box
 
 
-@staticmethod
+# @staticmethod
 def get_clockwise_box(boxes):
     points = sorted(boxes, key=lambda x: x[0])
     if points[1][1] > points[0][1]:

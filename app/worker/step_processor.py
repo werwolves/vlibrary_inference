@@ -6,6 +6,15 @@ import cv2
 import numpy as np
 import requests
 
+#####################
+# import sys
+# import pathlib
+# __dir__ = pathlib.Path(os.path.abspath(__file__))
+# sys.path.append(str(__dir__))
+# sys.path.append(str(__dir__.parent.parent.parent))
+# print(f"sys.path: {sys.path}")
+######################
+
 # from app import oss_init
 from app import global_var, oss_init, server_utils
 from app.model_init import models
@@ -757,41 +766,55 @@ def pair_bookinfo(
         else:
             # ocr+ser 识别得到的 tile 和 callno 都没有完美的匹配到标签值
             if callno_list_bytitle != []:
-                most_similar_index = textsimi_model(
-                    (
-                        [raw_ocr_ser_res["callno"]],
-                        callno_list_bytitle,
-                    ) )
+                if len(raw_ocr_ser_res["callno"]) >=3: # 识别的有效索书号
+                    most_similar_index = textsimi_model(
+                        (
+                            [raw_ocr_ser_res["callno"]],
+                            callno_list_bytitle,
+                        ) )
+                    select_name = bookname_list_bytitle[most_similar_index]
+                    # 重复的字符太少，就认为该名字不可靠
+                    if server_utils.common_chars_length_with_dup(select_name,raw_ocr_ser_res["title"]) < min(min(len(select_name),len(raw_ocr_ser_res["title"]))*0.6,2):
+                        # 如果索书号匹配到的书名与题名匹配到的书名相似度大于60%，则使用索书号匹配到的书名
+                        most_similar_index = 0
+
+                else:
+                    most_similar_index = 0
                 most_similar_bookname = bookname_list_bytitle[most_similar_index]
                 most_similar_callno = callno_list_bytitle[most_similar_index]
             
             elif callno_list_bycallno != []:
-                most_similar_index = textsimi_model(
-                    (
-                        [raw_ocr_ser_res["callno"]],
-                        callno_list_bycallno,
-                    ) )
+                if len(raw_ocr_ser_res["callno"]) >=3: # 识别的有效索书号
+                    most_similar_index = textsimi_model(
+                        (
+                            [raw_ocr_ser_res["callno"]],
+                            callno_list_bycallno,
+                        ) )
+                else:
+                    most_similar_index = 0
                 most_similar_bookname = bookname_list_bycallno[most_similar_index]
                 most_similar_callno = callno_list_bycallno[most_similar_index]
                 
                 
             elif bookname_list_bytitle != []:
-                most_similar_index = textsimi_model(
-                    (
-                        [raw_ocr_ser_res["title"]],
-                        bookname_list_bytitle,
-                    ) )
+                # most_similar_index = textsimi_model(
+                #     (
+                #         [raw_ocr_ser_res["title"]],
+                #         bookname_list_bytitle,
+                #     ) )
+                most_similar_index = 0
                 most_similar_bookname = bookname_list_bytitle[most_similar_index]
                 most_similar_callno = callno_list_bytitle[most_similar_index]
                  
                 
                                
             elif bookname_list_bycallno != []:
-                most_similar_index = textsimi_model(
-                    (
-                        [raw_ocr_ser_res["title"]],
-                        bookname_list_bycallno,
-                    ) )       
+                # most_similar_index = textsimi_model(
+                #     (
+                #         [raw_ocr_ser_res["title"]],
+                #         bookname_list_bycallno,
+                #     ) )    
+                most_similar_index = 0   
                 most_similar_bookname = bookname_list_bycallno[most_similar_index]
                 most_similar_callno = callno_list_bycallno[most_similar_index]
                 
