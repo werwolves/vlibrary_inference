@@ -7,12 +7,12 @@ import numpy as np
 import requests
 
 #####################
-# import sys
-# import pathlib
-# __dir__ = pathlib.Path(os.path.abspath(__file__))
-# sys.path.append(str(__dir__))
-# sys.path.append(str(__dir__.parent.parent.parent))
-# print(f"sys.path: {sys.path}")
+import sys
+import pathlib
+__dir__ = pathlib.Path(os.path.abspath(__file__))
+sys.path.append(str(__dir__))
+sys.path.append(str(__dir__.parent.parent.parent))
+print(f"sys.path: {sys.path}")
 ######################
 
 # from app import oss_init
@@ -711,6 +711,8 @@ def pair_bookinfo(
     most_similar_bookname_dict = {}
     most_similar_callno_dict = {}
     for key, value in ocr_spine_boxes_dict.items():
+        if key in  ['54','55','56']:
+            logger.info(f"key:{key}, value:{value}")
         raw_ocr_ser_res = value.get("raw_ocr_ser_res", {})          # ocr + ser结果
         callno_search_res = value.get("callno_search_res", {})      # 索书号搜索结果, 与索书号相似的前20本书，对应的（书名、条码、 索书号） 信息
         bookname_search_res = value.get("bookname_search_res", {})  # 书名搜索结果, 与书名相似的前20本书，对应的（书名、条码、 索书号） 信息
@@ -719,104 +721,103 @@ def pair_bookinfo(
         )
         ## ------------------------------ 重新编写 7.15 -- 7.17增强----------------------------------
         ### ---------------- 题名不为空 ---------------------
-        bookname_list_bytitle,callno_list_bytitle,bookname_list_bycallno,callno_list_bycallno = [],[],[],[]
-        if len(bookname_search_res.get("bookname_dict", {})) > 0:
-            # 书名匹配有结果===>优先匹配书名
-            bookname_list_bytitle = list(bookname_search_res.get("bookname_dict", {}).values()) 
-            callno_list_bytitle  = list(bookname_search_res.get("callno_dict", {}).values())
+        # bookname_list_bytitle,callno_list_bytitle,bookname_list_bycallno,callno_list_bycallno = [],[],[],[]
+        bookname_list_from_name_search, callno_list_from_name_search = [], []
+        bookname_list_from_callno_search, callno_list_from_callno_search = [], []
         
-        if len(callno_search_res.get("bookname_dict", {})) > 0:
-            # 索书号匹配有结果
-            bookname_list_bytitle.extend(list(callno_search_res.get("bookname_dict", {}).values()))
-            callno_list_bytitle.extend(list(callno_search_res.get("callno_dict", {}).values()))
-            
-        ### ----------------- 索书号不为空 -----------------
-        if len(bookname_search_res.get("callno_dict", {})) > 0:
+        if len(bookname_search_res.get("bookname_dict", {})) > 0:  # 表明ocr+ser 识别得到的题名不为空, 这样才能有题名匹配结果
             # 书名匹配有结果===>优先匹配书名
-            bookname_list_bycallno = list(bookname_search_res.get("bookname_dict", {}).values()) 
-            callno_list_bycallno  = list(bookname_search_res.get("callno_dict", {}).values())
+            bookname_list_from_name_search.extend(list(bookname_search_res.get("bookname_dict", {}).values()) )  
+            callno_list_from_name_search.extend(list(bookname_search_res.get("callno_dict", {}).values()) )    
         
-        if len(callno_search_res.get("callno_dict", {})) > 0:
+        if len(callno_search_res.get("bookname_dict", {})) > 0:   #  表明ocr+ser 识别得到的索书号不为空，这样才能有索书号匹配结果
             # 索书号匹配有结果
-            bookname_list_bycallno.extend(list(callno_search_res.get("bookname_dict", {}).values()))
-            callno_list_bycallno.extend(list(callno_search_res.get("callno_dict", {}).values()))    
+            bookname_list_from_callno_search.extend(list(callno_search_res.get("bookname_dict", {}).values()) )
+            callno_list_from_callno_search.extend(list(callno_search_res.get("callno_dict", {}).values()) )
+            
+
+
             
             
-        if len(bookname_search_res.get("bookname_dict", {})) == len(bookname_search_res.get("bookname_dict", {})) == len(bookname_search_res.get("callno_dict", {})) == len(callno_search_res.get("callno_dict", {}))==0:
+        if len(bookname_search_res.get("bookname_dict", {})) + len(callno_search_res.get("bookname_dict", {})) == 0:
             logger.info(f"key:{key}, 书名和索书号均为空，跳过")
             continue
-            
-            
-        if raw_ocr_ser_res["title"] in bookname_list_bytitle:
-            most_similar_index = bookname_list_bytitle.index(raw_ocr_ser_res["title"])
+        # 优先看题名是否 完全匹配到    
+        # 识别的题名 是否在 以题名搜索获取的题名列表中
+        if raw_ocr_ser_res["title"] in bookname_list_from_name_search:
+            most_similar_index = bookname_list_from_name_search.index(raw_ocr_ser_res["title"])
             most_similar_bookname = raw_ocr_ser_res["title"]
-            most_similar_callno = callno_list_bytitle[most_similar_index]
-        elif raw_ocr_ser_res["title"] in bookname_list_bycallno:
-            most_similar_index = bookname_list_bycallno.index(raw_ocr_ser_res["title"])
+            most_similar_callno = callno_list_from_name_search[most_similar_index]
+        # 识别的题名 是否在 以索书号搜索获取的题名列表中
+        elif raw_ocr_ser_res["title"] in bookname_list_from_callno_search:
+            most_similar_index = bookname_list_from_callno_search.index(raw_ocr_ser_res["title"])
             most_similar_bookname = raw_ocr_ser_res["title"]
-            most_similar_callno = callno_list_bycallno[most_similar_index]
-        elif raw_ocr_ser_res["callno"] in callno_list_bytitle:    
-            most_similar_index = callno_list_bytitle.index(raw_ocr_ser_res["callno"])
-            most_similar_bookname = bookname_list_bytitle[most_similar_index]
+            most_similar_callno = callno_list_from_callno_search[most_similar_index]
+            
+        # 识别的索书号 是否在 以索书号搜索获取的索书号列表中   
+        elif raw_ocr_ser_res["callno"] in callno_list_from_callno_search:    
+            most_similar_index = callno_list_from_callno_search.index(raw_ocr_ser_res["callno"])
+            most_similar_bookname = bookname_list_from_callno_search[most_similar_index]
             most_similar_callno = raw_ocr_ser_res["callno"]
-        elif raw_ocr_ser_res["callno"] in callno_list_bycallno: 
-            most_similar_index = callno_list_bycallno.index(raw_ocr_ser_res["callno"])
-            most_similar_bookname = bookname_list_bycallno[most_similar_index]
+        # 识别的索书号 是否在 以题名搜索获取的索书号列表中
+        elif raw_ocr_ser_res["callno"] in callno_list_from_name_search: 
+            most_similar_index = callno_list_from_name_search.index(raw_ocr_ser_res["callno"])
+            most_similar_bookname = bookname_list_from_name_search[most_similar_index]
             most_similar_callno = raw_ocr_ser_res["callno"]
         else:
             # ocr+ser 识别得到的 tile 和 callno 都没有完美的匹配到标签值
-            if callno_list_bytitle != []:
-                if len(raw_ocr_ser_res["callno"]) >=3: # 识别的有效索书号
+            # step1: 从相似的题名列表中，找到最相似的索书号
+            if callno_list_from_name_search != []:  #
+                if len(raw_ocr_ser_res["callno"]) >=3 and '/' in raw_ocr_ser_res["callno"]: # 识别的有效索书号
                     most_similar_index = textsimi_model(
                         (
                             [raw_ocr_ser_res["callno"]],
-                            callno_list_bytitle,
+                            callno_list_from_name_search,
                         ) )
-                    select_name = bookname_list_bytitle[most_similar_index]
+                    select_callno = callno_list_from_name_search[most_similar_index]
                     # 重复的字符太少，就认为该名字不可靠
-                    if server_utils.common_chars_length_with_dup(select_name,raw_ocr_ser_res["title"]) < min(min(len(select_name),len(raw_ocr_ser_res["title"]))*0.6,2):
+                    # if server_utils.common_chars_length_with_dup(select_name,raw_ocr_ser_res["title"]) < max(min(len(select_name),len(raw_ocr_ser_res["title"]))*0.6,2):
+                    if server_utils.common_chars_length_with_dup(select_callno,raw_ocr_ser_res["callno"]) < max(min(len(select_callno),len(raw_ocr_ser_res["callno"]))*0.6,2):
                         # 如果索书号匹配到的书名与题名匹配到的书名相似度大于60%，则使用索书号匹配到的书名
                         most_similar_index = 0
 
                 else:
                     most_similar_index = 0
-                most_similar_bookname = bookname_list_bytitle[most_similar_index]
-                most_similar_callno = callno_list_bytitle[most_similar_index]
-            
-            elif callno_list_bycallno != []:
-                if len(raw_ocr_ser_res["callno"]) >=3: # 识别的有效索书号
+                most_similar_bookname = bookname_list_from_name_search[most_similar_index]
+                most_similar_callno = callno_list_from_name_search[most_similar_index]
+            # step2: 从相似的索书号列表中，用另一种方法获取最相似的索书号
+            elif callno_list_from_callno_search != []:
+                if len(raw_ocr_ser_res["callno"]) >=3 and '/' in raw_ocr_ser_res["callno"]: # 识别的有效索书号
                     most_similar_index = textsimi_model(
                         (
                             [raw_ocr_ser_res["callno"]],
-                            callno_list_bycallno,
+                            callno_list_from_callno_search,
                         ) )
+                    
+                    select_callno = callno_list_from_callno_search[most_similar_index]
+                    # 重复的字符太少，就认为该名字不可靠
+                    if server_utils.common_chars_length_with_dup(select_callno,raw_ocr_ser_res["callno"]) < max(min(len(select_callno),len(raw_ocr_ser_res["callno"]))*0.6,2):
+                        # 如果索书号匹配到的书名与题名匹配到的书名相似度大于60%，则使用索书号匹配到的书名
+                        most_similar_index = 0   
+                    
                 else:
                     most_similar_index = 0
-                most_similar_bookname = bookname_list_bycallno[most_similar_index]
-                most_similar_callno = callno_list_bycallno[most_similar_index]
+                most_similar_bookname = bookname_list_from_callno_search[most_similar_index]
+                most_similar_callno = callno_list_from_callno_search[most_similar_index]
                 
-                
-            elif bookname_list_bytitle != []:
-                # most_similar_index = textsimi_model(
-                #     (
-                #         [raw_ocr_ser_res["title"]],
-                #         bookname_list_bytitle,
-                #     ) )
+            # step3: 从相似的题目中选择 最相似的题名  
+            elif bookname_list_from_name_search != []:
+          
                 most_similar_index = 0
-                most_similar_bookname = bookname_list_bytitle[most_similar_index]
-                most_similar_callno = callno_list_bytitle[most_similar_index]
+                most_similar_bookname = bookname_list_from_name_search[most_similar_index]
+                most_similar_callno = callno_list_from_name_search[most_similar_index]
                  
                 
-                               
-            elif bookname_list_bycallno != []:
-                # most_similar_index = textsimi_model(
-                #     (
-                #         [raw_ocr_ser_res["title"]],
-                #         bookname_list_bycallno,
-                #     ) )    
+            # step4: 从相似的题目中选择 最相似的题名                   
+            elif bookname_list_from_callno_search != []: 
                 most_similar_index = 0   
-                most_similar_bookname = bookname_list_bycallno[most_similar_index]
-                most_similar_callno = callno_list_bycallno[most_similar_index]
+                most_similar_bookname = bookname_list_from_callno_search[most_similar_index]
+                most_similar_callno = callno_list_from_callno_search[most_similar_index]
                 
                 
                 
