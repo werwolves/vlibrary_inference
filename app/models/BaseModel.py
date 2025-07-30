@@ -15,7 +15,16 @@ class BaseModel(Generic[InputType, OutputType], ABC):
         self.config = config
         self.url = config["base_address"] + "/" + model_name.lower() + config["suffix"]
         self.timeout = config.get("timeout", 30)
-    
+        # -------------------------------------------------------
+        self.session = requests.Session()
+        # 可选：调大连接池
+        adapter = requests.adapters.HTTPAdapter(
+            pool_connections=20,
+            pool_maxsize=100,
+            max_retries=3
+        )
+        self.session.mount('http://', adapter)
+        self.session.mount('https://', adapter)
     @abstractmethod
     def init(self):
         """初始化模型"""
@@ -29,17 +38,27 @@ class BaseModel(Generic[InputType, OutputType], ABC):
     def sendInferRequest(self, model_input: InputType) -> OutputType:
         """发送推理请求"""
         try:
-            # 2. 发送HTTP请求
-            response = requests.post(
+            response = self.session.post(
                 self.url,
                 json=model_input,
                 timeout=self.timeout
             )
             response.raise_for_status()
             return response.json()
-            
         except requests.exceptions.RequestException as e:
             raise Exception(f"Model inference failed: {str(e)}")
+        # try:
+        #     # 2. 发送HTTP请求
+        #     response = requests.post(
+        #         self.url,
+        #         json=model_input,
+        #         timeout=self.timeout
+        #     )
+        #     response.raise_for_status()
+        #     return response.json()
+            
+        # except requests.exceptions.RequestException as e:
+        #     raise Exception(f"Model inference failed: {str(e)}")
 
     
     @abstractmethod

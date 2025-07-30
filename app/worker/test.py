@@ -289,20 +289,35 @@ def test_ocr_spine_infer_single():
 
 def test_all():
     isShow = True
-    taskid = "test-00000009"
+    taskid = "test-00000011-1"
+    
+    done_task_dir = r"E:\RFID\projects\songtao_jiaojie\company_gitlab\vlibrary_inference\test\test_pic_res\test-00000011"
+    done_task_list = []
+    for i in os.listdir(done_task_dir):
+        done_task_list.append(i)
+    logger.info(f"done_task_list:{done_task_list}")
+  
+            
+    
+    
+    
     # test_pic_path = "test/test_pic/shelf_pic"
     # test_pic_path = r"test/test_pic/sh-east/"
     # test_pic_path = r"test/test_pic/sh-east"
     # test_pic_path = r"test/test_pic/sh-east"
     # test_pic_path = r"test/test_pic/hefei_7_17"
     # test_pic_path = r"test/test_pic/hefei-rg-7-11"
-    test_pic_path = r"test/test_pic/hefei_tot/7_17"
+    # test_pic_path = r"test/test_pic/hefei_tot/7_17"
+    test_pic_path = r"E:\RFID\projects\songtao_jiaojie\sigmodel_test\downloaded_images\20250723"
     for shelfCode in sorted(os.listdir(test_pic_path)):
         # if shelfCode != "08013001001":
         #     continue
+        if shelfCode in done_task_list:
+            logger.info(f"skip shelfCode:{shelfCode}")
+            continue
         
         for layer in sorted(os.listdir(os.path.join(test_pic_path, shelfCode))):
-            # if layer != "01":
+            # if layer != "03":
             #     continue
             logger.info(f"======================shelfCode:{shelfCode},layer:{layer}")
             uuid_list = []
