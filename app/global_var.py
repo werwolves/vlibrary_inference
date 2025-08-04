@@ -16,6 +16,10 @@ class GlobalVar:  # 全局变量类
                 configDict = yaml.load(configFile, Loader=yaml.Loader)
         global_var_dict = configDict["global_var"]
         self.parameters = self.initRotateMatrix(global_var_dict["robot_pic"])
+        
+        self.img_width = global_var_dict["robot_pic"]["width"]
+        self.img_height = global_var_dict["robot_pic"]["height"]
+        
         self.rotationAngleRange = global_var_dict["robot_pic"]["rotationAngleRange"]
         self.level_1_cut = global_var_dict["robot_pic"]["level_1_cut"]
         self.level_2_cut = global_var_dict["robot_pic"]["level_2_cut"]
@@ -146,6 +150,11 @@ class GlobalVar:  # 全局变量类
             return self.level_5_cut
         elif layer == 6:
             return self.level_6_cut
+
+    def get_img_size(self):
+        return self.img_width, self.img_height
+
+
 
     def get_baseline_url(self):
         return self.baseline_dict["address"]

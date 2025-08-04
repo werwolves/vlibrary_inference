@@ -11,7 +11,8 @@ from celery import current_task
 from app import global_var, oss_init
 from app.worker.algorithm_ocr import interface_ocr
 
-from .celery_app import celery_app
+# from .celery_app import celery_app
+from app.worker.celery_app import celery_app
 
 
 @celery_app.task(acks_late=True)
@@ -33,9 +34,15 @@ def main_process(paramsFromRobot):
         # cv_image_raw = cv2.rotate(cv_image_raw, cv2.ROTATE_90_CLOCKWISE)
         # cv_image_raw = cv2.flip(cv_image_raw, -1)
         cut_height = global_var.globalVar.getCutHeight(layer)
+        
+        img_width = global_var.GlobalVar.img_width # 机器人/天花板摄像头拍照的图像的 宽度 
+        img_height = global_var.GlobalVar.img_height # 机器人/天花板摄像头拍照的图像的 高度
+        
+        
         if cut_height != cv_image_raw.shape[0]:
-            cv_image_raw[cut_height:2160, 0:3840] = (0, 0, 0)
-            # cv_image_raw[cut_height:1440, 0:2560] = (0, 0, 0)
+            cv_image_raw[cut_height:img_height, 0:img_width] = (0, 0, 0)
+            # cv_image_raw[cut_height:2160, 0:3840] = (0, 0, 0)  #  这是基于机器人拍照的图像大小为3840*2160
+            # cv_image_raw[cut_height:1440, 0:2560] = (0, 0, 0) # 这是基于天花板 摄像头 拍照的图像大小为2560*1440
         to_scan_qrcode = cv2.cvtColor(cv_image_raw, cv2.COLOR_BGR2GRAY)
         to_scan_qrcode = cv2.adaptiveThreshold(
             to_scan_qrcode,
@@ -58,9 +65,9 @@ def main_process(paramsFromRobot):
                 if qrcode_x < 0:
                     qrcode_x = 0
                 if qrcode_x >= cv_image_raw.shape[0] / 2:
-                    cv_image_raw[0:1440, qrcode_x:2560] = (0, 0, 0)
+                    cv_image_raw[0:img_height, qrcode_x:img_width] = (0, 0, 0)
                 else:
-                    cv_image_raw[0:1440, 0:qrcode_x] = (0, 0, 0)
+                    cv_image_raw[0:img_height, 0:qrcode_x] = (0, 0, 0)
         cv_image = cv_image_raw
         decode_result.append(parallel_decode(cv_image))
         current_task.update_state(state="PROGRESS", meta={"current": (index + 1)})
