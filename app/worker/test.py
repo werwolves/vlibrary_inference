@@ -289,16 +289,19 @@ def test_ocr_spine_infer_single():
 
 def test_all():
     isShow = True
-    taskid = "test-00000011-1"
+    taskid = "test-20250804-1"
     
-    done_task_dir = r"E:\RFID\projects\songtao_jiaojie\company_gitlab\vlibrary_inference\test\test_pic_res\test-00000011"
+    done_task_dir = r"E:\RFID\projects\songtao_jiaojie\company_gitlab\vlibrary_inference\test\test_pic_res\test-20250804"
+    if not os.path.exists(done_task_dir):
+        os.makedirs(done_task_dir)
+
+    
+    
     done_task_list = []
     for i in os.listdir(done_task_dir):
         done_task_list.append(i)
     logger.info(f"done_task_list:{done_task_list}")
-  
-            
-    
+
     
     
     # test_pic_path = "test/test_pic/shelf_pic"
@@ -320,7 +323,7 @@ def test_all():
             # if layer != "03":
             #     continue
             logger.info(f"======================shelfCode:{shelfCode},layer:{layer}")
-            uuid_list = []
+            uuid_list = []  # ===================> 在每一层的 识别中 重新建立 一个uuid列表
             cv_image_list = read_image_list(
                 os.path.join(test_pic_path, shelfCode, layer)
             )
@@ -395,24 +398,38 @@ def test_all():
                 ocr_spine_boxes_dict, shelfCode, layer, isShow, taskid
             )
             """
-            most_similar_callno_dict:{"0":"callno内容","1":"callno内容",....}
+            most_similar_callno_dict:{"0":"callno内容","1":"callno内容",....}   ====> 对一层的书， 做 索书号到条码号（uid）的映射!!!
             """
-            # for key, value in most_similar_callno_dict.items():
-            #     this_callno_match_uid_flag = False
-            #     uuid_ready_list = get_uuid(value)  # 求该索书号对应的uid列表
-            #     for uuid in uuid_ready_list:
-            #         if uuid in uuid_list and len(uuid_ready_list) > 1:
-            #             # logger.info(f"uuid:{uuid} is used...")
-            #             continue
-            #         else:
-            #             uuid_list.append(uuid)
-            #             this_callno_match_uid_flag = True
-            #             break
-            #     if not this_callno_match_uid_flag:  
-            #         logger.info(f"序号为{key}的图书, 无法匹配到uid")
-            # logger.info(f"uuid_list:{uuid_list}")
-            # logger.info(f"most_similar_callno_dict_len:{len(most_similar_callno_dict)}")
-            # logger.info(f"uuid_list_len:{len(uuid_list)}")
+            for key, value in most_similar_callno_dict.items():
+                this_callno_match_uid_flag = False
+                uuid_ready_list = get_uuid(value)  # 求该索书号对应的uid列表
+                for uuid in uuid_ready_list:
+                    if uuid in uuid_list and len(uuid_ready_list) > 1:
+                        logger.info(f"uuid:{uuid} is used...")
+                        continue
+                    else:
+                        uuid_list.append(uuid)
+                        this_callno_match_uid_flag = True
+                        break
+                if not this_callno_match_uid_flag:  
+                    logger.info(f"序号为{key}:{value}的图书, 无法匹配到uid")
+            output_folder = f"test/test_pic_res/{taskid}/{shelfCode}/{layer}/uid_rec.txt"
+            with open(output_folder,'w',encoding='utf-8') as writer:
+                for uid in uuid_list:
+                    con = uid + "\n"
+                    writer.write(con)
+            
+            logger.info(f"uuid_list:{uuid_list}")
+            logger.info(f"most_similar_callno_dict_len:{len(most_similar_callno_dict)}")
+            logger.info(f"uuid_list_len:{len(uuid_list)}")
+            
+            
+            
+            
+            
+            
+            
+            
 
 
 if __name__ == "__main__":
