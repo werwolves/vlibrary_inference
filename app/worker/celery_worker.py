@@ -13,13 +13,13 @@ from app.worker.algorithm_ocr import interface_ocr
 
 # from .celery_app import celery_app
 from app.worker.celery_app import celery_app
-
+from app.server_utils import tint_line_side
 
 @celery_app.task(acks_late=True)
 def main_process_ocr(paramsFromRobot):
     interface_ocr(paramsFromRobot)
 
-
+# 条码识别
 @celery_app.task(acks_late=True)
 def main_process(paramsFromRobot):
     shelfCode = paramsFromRobot.shelfCode
@@ -34,9 +34,8 @@ def main_process(paramsFromRobot):
         # cv_image_raw = cv2.rotate(cv_image_raw, cv2.ROTATE_90_CLOCKWISE)
         # cv_image_raw = cv2.flip(cv_image_raw, -1)
         cut_height = global_var.globalVar.getCutHeight(layer)
+        img_width, img_height = global_var.globalVar.get_img_size()
         
-        img_width = global_var.GlobalVar.img_width # 机器人/天花板摄像头拍照的图像的 宽度 
-        img_height = global_var.GlobalVar.img_height # 机器人/天花板摄像头拍照的图像的 高度
         
         
         if cut_height != cv_image_raw.shape[0]:
@@ -58,16 +57,80 @@ def main_process(paramsFromRobot):
             try_rotate=True,
             text_mode=zxingcpp.TextMode.Plain,
         )
+        # ------------- 原代码 ------------
+        # if len(decoderesults) != 0:
+        #     for DecodeResult in decoderesults:
+        #         qrcode_x = DecodeResult.position.top_left.x
+        #         print(qrcode_x)
+        #         if qrcode_x < 0:
+        #             qrcode_x = 0
+        #         if qrcode_x >= cv_image_raw.shape[0] / 2:
+        #             cv_image_raw[0:img_height, qrcode_x:img_width] = (0, 0, 0)
+        #         else:
+        #             cv_image_raw[0:img_height, 0:qrcode_x] = (0, 0, 0)
+        # ------------- 天花板摄像头方案的代码 --------------- begin
         if len(decoderesults) != 0:
+            # 利用二维码，将无效区域涂色 的相关设置
+            fill_color = (255,255,255) # 颜色
+            alpha = 1 # 0.35  # 透明程度 1：完全不透明， 0：完全透明
             for DecodeResult in decoderesults:
-                qrcode_x = DecodeResult.position.top_left.x
-                print(qrcode_x)
-                if qrcode_x < 0:
-                    qrcode_x = 0
-                if qrcode_x >= cv_image_raw.shape[0] / 2:
-                    cv_image_raw[0:img_height, qrcode_x:img_width] = (0, 0, 0)
-                else:
-                    cv_image_raw[0:img_height, 0:qrcode_x] = (0, 0, 0)
+                top_left = DecodeResult.position.top_left.x, DecodeResult.position.top_left.y
+                top_right = DecodeResult.position.top_right.x, DecodeResult.position.top_right.y 
+                
+                bottom_left = DecodeResult.position.bottom_left.x, DecodeResult.position.bottom_left.y
+                bottom_right = DecodeResult.position.bottom_right.x, DecodeResult.position.bottom_right.y
+                
+                
+                qr_height = int(np.linalg.norm(np.array(list(top_left)) - np.array(list(bottom_left))))
+                
+                cv2.line(cv_image_raw, bottom_left, bottom_right, (255, 0, 255), 3)
+                cv2.line(cv_image_raw, top_right, bottom_right, (255, 255, 0), 3)
+                
+                center_x = int((top_left[0] + bottom_right[0]) / 2)
+                center_y = int((top_left[1] + bottom_right[1]) / 2)
+                
+                
+                print("=="*10)
+                qrcode_left_x = top_left[0]
+                print(f"qrcode_left_x:{qrcode_left_x}")
+                print(f"qr_text:{DecodeResult.text}")
+                
+                # --------------- 二维码文本信息 ---------------
+                QR_code = DecodeResult.text
+                QR_shelfcode, QR_layer= QR_code.split("-")
+
+                # ---------------- 图像名称信息 ---------------
+                # 书架号, 层号
+                # shelfcode_raw, layer_raw = shelfcode.split("-")
+                shelfcode_raw = str(shelfCode)
+                layer_raw = str(layer)
+                # 
+                shelf_layer_code = shelfCode + "-" + layer_raw.zfill(2)
+        
+                if qrcode_left_x < 0:
+                    qrcode_left_x = 0
+                    
+                if shelf_layer_code == DecodeResult.text:  # 架 + 层 全部对应上
+                    print("-="*10)
+                    print(f"find shelf_layer_code:{shelf_layer_code} in qrcode text:{DecodeResult.text}")
+
+                    if qrcode_left_x >= cv_image_raw.shape[1] / 2:
+                        # 将 二维码下边沿处（在加上二维码的高度处）， 涂上颜色
+                        cv_image_raw = tint_line_side(cv_image_raw, (bottom_left[0],bottom_left[1]+qr_height), (bottom_right[0],bottom_right[1]+qr_height), color_bgr=fill_color, alpha=alpha)
+                        cv_image_raw = tint_line_side(cv_image_raw, top_right, bottom_right, color_bgr=fill_color, alpha=alpha,side="right")
+                        
+                elif  shelfcode_raw == QR_shelfcode: # 只有架对应上
+                    cv_image_raw = tint_line_side(cv_image_raw, top_right, bottom_right, color_bgr=fill_color, alpha=alpha,side="right")
+                        
+                elif  int(shelfcode_raw[-3:])  == int(QR_shelfcode[-3:]) + 1: # 如果二维码为右架
+                    if QR_layer == layer_raw: # 右架 同层
+                        cv_image_raw = tint_line_side(cv_image_raw, top_left, bottom_left, color_bgr=fill_color, alpha=alpha, side="left")
+                        cv_image_raw = tint_line_side(cv_image_raw, (bottom_left[0],bottom_left[1]+qr_height), (bottom_right[0],bottom_right[1]+qr_height), color_bgr=fill_color, alpha=alpha)
+                    else:
+                        cv_image_raw = tint_line_side(cv_image_raw, top_left, bottom_left, color_bgr=fill_color, alpha=alpha,side="left")
+
+        
+        # ------------- 天花板摄像头方案的代码 --------------- end
         cv_image = cv_image_raw
         decode_result.append(parallel_decode(cv_image))
         current_task.update_state(state="PROGRESS", meta={"current": (index + 1)})
