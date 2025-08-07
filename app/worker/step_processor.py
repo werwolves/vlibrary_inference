@@ -5,7 +5,7 @@ import os
 import cv2
 import numpy as np
 import requests
-
+from itertools import islice
 #####################
 import sys
 import pathlib
@@ -746,11 +746,11 @@ def pair_bookinfo(
         # 优先看题名是否 完全匹配到    
         # 识别的题名 是否在 以题名搜索获取的题名列表中
         # TODO: 以索书号为最优先的匹配 
-        if raw_ocr_ser_res["callno"] in callno_list_from_callno_search:    
+        if raw_ocr_ser_res["callno"] in callno_list_from_callno_search and len(raw_ocr_ser_res["callno"])>2:  # 发现库里面错误的录入了 如 6/8 这样的索书号 
             most_similar_index = callno_list_from_callno_search.index(raw_ocr_ser_res["callno"])
             most_similar_bookname = bookname_list_from_callno_search[most_similar_index]
             most_similar_callno = raw_ocr_ser_res["callno"]
-        elif raw_ocr_ser_res["callno"] in callno_list_from_name_search: 
+        elif raw_ocr_ser_res["callno"] in callno_list_from_name_search and len(raw_ocr_ser_res["callno"])>2:  # 发现库里面错误的录入了 如 6/8 这样的索书号 
             most_similar_index = callno_list_from_name_search.index(raw_ocr_ser_res["callno"])
             most_similar_bookname = bookname_list_from_name_search[most_similar_index]
             most_similar_callno = raw_ocr_ser_res["callno"]    
@@ -788,7 +788,17 @@ def pair_bookinfo(
         else:
             # ocr+ser 识别得到的 tile 和 callno 都没有完美的匹配到标签值
             # step1: 从相似的题名列表中，找到最相似的索书号
-            if callno_list_from_name_search != []:  #
+            
+            
+            match_res = server_utils.get_strlist_iou(callno_search_res["bookname_dict"], bookname_search_res["bookname_dict"])
+            if match_res is not None:
+                most_similar_bookname = match_res
+                index = { value:key for key, value in bookname_search_res["bookname_dict"].items()}[most_similar_bookname]
+                most_similar_callno = bookname_search_res["callno_dict"][index]
+            
+            
+            
+            elif callno_list_from_name_search != []:  #
                 if len(raw_ocr_ser_res["callno"]) >=3 and '/' in raw_ocr_ser_res["callno"]: # 识别的有效索书号
                     most_similar_index = textsimi_model(
                         (
@@ -899,8 +909,17 @@ def pair_bookinfo(
                 # 详细信息（格式化后的JSON）
                 f.write("\n【详细信息】\n")
                 f.write("索书号匹配结果:\n")
+                # f.write(json.dumps(callno_search_res, ensure_ascii=False, indent=2))
+                callno_search_res["bookname_dict"] = dict(islice(callno_search_res["bookname_dict"].items(), 20))
+                callno_search_res["callno_dict"] = dict(islice(callno_search_res["callno_dict"].items(), 20))
+                callno_search_res["barcode_dict"] = {}
                 f.write(json.dumps(callno_search_res, ensure_ascii=False, indent=2))
+                
                 f.write("\n\n书名匹配结果:\n")
+                # f.write(json.dumps(bookname_search_res, ensure_ascii=False, indent=2))
+                bookname_search_res["bookname_dict"] = dict(islice(bookname_search_res["bookname_dict"].items(), 20))
+                bookname_search_res["callno_dict"] = dict(islice(bookname_search_res["callno_dict"].items(), 20))
+                bookname_search_res["barcode_dict"] = {}
                 f.write(json.dumps(bookname_search_res, ensure_ascii=False, indent=2))
                 f.write("\n\n" + "=" * 50 + "\n\n")
 

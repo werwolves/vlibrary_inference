@@ -793,3 +793,42 @@ def get_clockwise_box(boxes):
 
     box = [points[index_1], points[index_2], points[index_3], points[index_4]]
     return box
+
+
+
+from collections import Counter
+
+# def get_strlist_iou(a, b):
+#     """
+#     求2个字符串列表的交集元素的数量
+
+#     """
+#     a = list(a.values())
+#     b = list(b.values())
+    
+#     ca, cb = Counter(a), Counter(b)
+#     # 交集元素 & 对应数量
+#     intersection_counts = {k: (ca[k], cb[k]) for k in ca.keys() & cb.keys()} 
+#     print(f"intersection_counts:{intersection_counts}")
+
+#     res = {key:sum(value) for key, value in intersection_counts.items()}
+#     if res == {}:
+#         return None
+#     return max(res, key=res.get)
+def get_strlist_iou(a, b):
+    a = list(a.values())
+    b = list(b.values())
+    ca, cb = Counter(a), Counter(b)
+
+    # 先拿到交集，再按 a 的原始顺序过滤，从而保证顺序稳定
+    seen = set(cb)        # 只看 b 中存在的
+    intersection_counts = [(k, ca[k], cb[k])
+                           for k in a
+                           if k in seen]
+
+    print("intersection_counts:", intersection_counts)   # 顺序固定
+    if not intersection_counts:
+        return None
+
+    # 按出现次数之和取最大值
+    return max(intersection_counts, key=lambda x: x[1] + x[2])[0]
