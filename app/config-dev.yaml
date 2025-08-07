@@ -52,6 +52,7 @@ global_var:
     level_4_cut: 2160
     level_5_cut: 2160
     level_6_cut: 2160
+    level_7_cut: 2160
     # 作为保留字段
     rotate_line:
       - '0105'

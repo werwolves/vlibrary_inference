@@ -23,6 +23,8 @@ class GlobalVar:  # 全局变量类
         self.level_4_cut = global_var_dict["robot_pic"]["level_4_cut"]
         self.level_5_cut = global_var_dict["robot_pic"]["level_5_cut"]
         self.level_6_cut = global_var_dict["robot_pic"]["level_6_cut"]
+        self.level_7_cut = global_var_dict["robot_pic"]["level_7_cut"]
+
         
         self.layer_1_angle = int(global_var_dict["robot_pic"]["layer_1_angle"])
         self.layer_2_angle = int(global_var_dict["robot_pic"]["layer_2_angle"])
@@ -146,7 +148,9 @@ class GlobalVar:  # 全局变量类
             return self.level_5_cut
         elif layer == 6:
             return self.level_6_cut
-
+        elif layer == 7:
+            return self.level_7_cut
+        
     def get_baseline_url(self):
         return self.baseline_dict["address"]
 

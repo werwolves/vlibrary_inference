@@ -11,8 +11,11 @@ model:
     - OCR
     - BookSpine
     - Faiss
+    - Textsimi
     - ShelfLocYolo
     - CallNoLoc
+    - Xfeat
+    - Callnodet
 oss:
   name: minio
   accessKey: CUYpyZDAKgQYmD0ZGoqN
@@ -37,7 +40,9 @@ global_var:
     level_4_cut: 2160
     level_5_cut: 2160
     level_6_cut: 2160
+    level_7_cut: 2160
   baseline:
     address: 'http://127.0.0.1:8080'
     feature_url: '/feature/get'
     upload_result_url: '/robot/upload_robot_decode_result'
+    select_uid_url: '/feature/getByCallno?callno='

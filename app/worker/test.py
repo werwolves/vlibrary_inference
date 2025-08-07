@@ -289,7 +289,7 @@ def test_ocr_spine_infer_single():
 
 def test_all():
     isShow = True
-    taskid = "test-20250804-1"
+    taskid = "test-20250805"
     
     done_task_dir = r"E:\RFID\projects\songtao_jiaojie\company_gitlab\vlibrary_inference\test\test_pic_res\test-20250804"
     if not os.path.exists(done_task_dir):

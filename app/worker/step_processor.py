@@ -390,9 +390,10 @@ def book_spine_infer(
                         points_in_A = server_utils.transform_points_to_source(
                             book_spine_box, np.linalg.inv(matrix_dict[str(index)])
                         )
+                        
                         # 判断是否与上一张图片的书脊重叠
                         for book_spine_box_tmp in book_spine_boxes_dict[str(index - 1)]:
-                            # 如果重叠，则删除上一张图片的书脊
+                            # 如果重叠，则删除上一张图片的书脊 ---------------------------- 这里可能出现问题
                             if server_utils.is_within_unique_area(
                                 book_spine_box_tmp, points_in_A, iou_ratio=0.90
                             ) in [2]:    # [1, 2]:
