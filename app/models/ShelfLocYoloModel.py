@@ -18,11 +18,19 @@ class ShelfLocYoloModel(BaseModel[Dict, Dict]):
             处理后的数据字典
         """
         # 将图像转换为RGB格式（如果需要）
-        
-        image_rgb = cv2.cvtColor(raw_data, cv2.COLOR_BGR2RGB)
-        # 将图像数据转换为PNG格式（你也可以选择JPEG等其他格式）
+        # ----------------- 原来的写法 ------------
+        # image_rgb = cv2.cvtColor(raw_data, cv2.COLOR_BGR2RGB)
+        # # 将图像数据转换为PNG格式（你也可以选择JPEG等其他格式）
+        image_rgb = raw_data
         _, buffer = cv2.imencode('.png', image_rgb)
         image_base64 = base64.b64encode(buffer).decode('utf-8')
+        # ----------------- 新的写法 ------------
+        # _, buffer = cv2.imencode('.png', raw_data)
+        # image_base64 = base64.b64encode(raw_data).decode('utf-8')
+
+        
+        
+        
         return {
         "data": {
             "image": image_base64

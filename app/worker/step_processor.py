@@ -1,7 +1,7 @@
 import json
 import logging
 import os
-
+from shapely.geometry import Polygon
 import cv2
 import numpy as np
 import requests
@@ -116,10 +116,12 @@ def shelf_loc_infer(
             logger.debug(f"第 {index} 张图片层架定位有多个推理结果，进行特殊处理")
             if index == 0:
                 logger.debug("第一张图片，层架定位使用最后一个推理结果")
-                shelfLocInfer_area_dict[str(index)] = shelfLocData[-1]
+                # shelfLocInfer_area_dict[str(index)] = shelfLocData[-1]
+                shelfLocInfer_area_dict[str(index)] = sorted(shelfLocData, key=lambda x: Polygon(x).area, reverse=True)[0]
             elif index == len(cv_image_list) - 1:
                 logger.debug("最后一张图片，层架定位使用第一个推理结果")
-                shelfLocInfer_area_dict[str(index)] = shelfLocData[0]
+                # shelfLocInfer_area_dict[str(index)] = shelfLocData[0]
+                shelfLocInfer_area_dict[str(index)] = sorted(shelfLocData, key=lambda x: Polygon(x).area, reverse=True)[0]
             else:
                 logger.debug("中间图片，层架定位使用合并第一个和最后一个推理结果")
                 shelfLocInfer_area_dict[str(index)] = server_utils.merge_boxes(
