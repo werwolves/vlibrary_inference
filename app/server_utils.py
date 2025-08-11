@@ -586,6 +586,17 @@ def get_intersection_area(cv_image, area1, area2):
     mask2 = np.zeros((h1, w1), dtype=np.uint8)
 
     # 在掩码上绘制区域
+    # 这里面存在着bug, 当areas 没有安装顺时针/逆时针排序的时候，或的mask就会出现“自交”或“蝴蝶结”的白色区域
+    pts1 = np.array(area1, dtype=np.float32)
+    center1 = pts1.mean(0)
+    area1 = pts1[np.argsort(np.arctan2(pts1[:,1]-center1[1], pts1[:,0]-center1[0]))[::-1]]
+    
+    pts2 = np.array(area2, dtype=np.float32)
+    center2 = pts2.mean(0)
+    area2 = pts2[np.argsort(np.arctan2(pts2[:,1]-center2[1], pts2[:,0]-center2[0]))[::-1]]    
+    
+    
+    
     cv2.fillPoly(mask1, [np.int32(area1)], 255)
     cv2.fillPoly(mask2, [np.int32(area2)], 255)
 

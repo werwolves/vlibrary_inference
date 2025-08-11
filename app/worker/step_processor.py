@@ -219,9 +219,12 @@ def overlap_area_infer(
                 # 创建图像副本用于绘制
                 vis_image = cv_image_list[i].copy()
                 # 绘制重叠区域
+                pts = np.int32(not_overlap_area_dict[str(i)])
+                center = pts.mean(0)
+                pts = pts[np.argsort(np.arctan2(pts[:,1]-center[1], pts[:,0]-center[0]))[::-1]]
                 cv2.polylines(
                     vis_image,
-                    [np.int32(not_overlap_area_dict[str(i)])],
+                    [pts],  
                     True,
                     (0, 0, 255),  # 红色
                     2,  # 线宽
