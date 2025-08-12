@@ -348,14 +348,7 @@ def book_spine_infer(
         # 模型推理
         #### ------------------- 裁剪有效的区域 begin -------------------
         whole_img_h, whole_img_w, = image.shape[:2]
-        # shelf_zone_box = shelfLocInfer_area_dict[str(index)]
-        # left, right = int(shelf_zone_box[:,0].min()), int(shelf_zone_box[:,0].max())
-        # top, bottom = int(shelf_zone_box[:,1].min()), int(shelf_zone_box[:,1].max())
-        # shelf_loc_image = image[top:bottom, left:right, :]
-        
-        
-        
-        
+
         # 使用 该图的唯一区域 进行推理
         unique_zone_box = unique_area_dict[str(index)]
         left, right = int(unique_zone_box[:,0].min()), int(unique_zone_box[:,0].max())
@@ -367,7 +360,7 @@ def book_spine_infer(
         
         #### ------------------- 裁剪有效的区域 begin -------------------
         book_spine_boxs = book_spine_model(unique_image)
-        cv2.imwrite(f"test/test_pic_res/{taskid}/{shelfCode}/{layer}/get_shelf_loc_image_{index}.png", unique_zone_box)
+        # cv2.imwrite(f"test/test_pic_res/{taskid}/{shelfCode}/{layer}/get_shelf_loc_image_{index}.png", unique_zone_box)
         # output_folder = f"test/test_pic_res/{taskid}/{shelfCode}/{layer}"
         # os.makedirs(output_folder, exist_ok=True)   
 
@@ -380,46 +373,8 @@ def book_spine_infer(
             #### -------------------还原裁剪之前的坐标系（也就是整图的坐标系） begin -------------------
             book_spine_box[:,0] = book_spine_box[:,0] + left
             book_spine_box[:,1] = book_spine_box[:,1] + top
-            # cv2.polylines(image, [book_spine_box], isClosed=True, color=(0, 255, 0), thickness=3)
-            # cv2.imshow("book_spine_box", image)
-            # cv2.waitKey(0)
 
-            
-            # if server_utils.is_within_unique_area(book_spine_box, unique_area_dict[str(index)],iou_ratio=0.9) in [1,2]:
-            #     logger.debug(f"第 {index} 张图片检测到的第{book_no}书脊在层架区域内")
-            #     book_spine_boxes_dict[str(index)].append(book_spine_box)
-                
-            
-            
-            
-            
-            
-            
-            
-            
-            
-            
-            # cv2.polylines(image, [book_spine_box], isClosed=True, color=(0, 255, 0), thickness=3)
-
-        #### -------------------还原裁剪之前的坐标系 end -------------------
-            # 判断书脊是否在书架区域
-            # 书籍必须在书架区域内部，与书架区域相交是无效的
-            
-            
-            
-            
-            
-            # if (
-            #     server_utils.is_within_unique_area(
-            #         book_spine_box, shelfLocInfer_area_dict[str(index)],iou_ratio=0.9
-            #     )
-            #     in [1,2] #[1,2]
-
-            # ):
-                # logger.debug("书脊在书架区域内")
-                # 判断书脊是否在非重叠区域
-                # 书籍可以与非重叠区域相交，但是不能在非重叠区域外部
-            if server_utils.is_within_unique_area( # ================================================== 测试的区域
+            if server_utils.is_within_unique_area( 
                 book_spine_box, unique_area_dict[str(index)],iou_ratio=0.3
             ) in [2]: #[1, 2]:
                 logger.debug("书脊在非重叠区域内")
@@ -438,10 +393,6 @@ def book_spine_infer(
                     
                     # 判断是否与上一张图片的书脊重叠
                     for book_spine_box_tmp in book_spine_boxes_dict[str(index - 1)]:
-                        # 如果重叠，则删除上一张图片的书脊 ---------------------------- 这里可能出现问题
-                        # if server_utils.is_within_unique_area(
-                        #     book_spine_box_tmp, points_in_A, iou_ratio=0.90
-                        # ) in [2]:    # [1, 2]:  is_equal_box
                         if server_utils.is_equal_box(book_spine_box_tmp, points_in_A, iou_ratio=0.60):
 
                             logger.debug(
@@ -490,9 +441,9 @@ def book_spine_infer(
             )
 
             # 动态计算阈值 (设为平均值减去1个标准差)
-            # threshold = max(
-            #     avg_height - std_dev, avg_height * 0.6
-            # )  # 但不低于平均值的60%
+            threshold = max(
+                avg_height - std_dev, avg_height * 0.6
+            )  # 但不低于平均值的60%
             
             threshold = min(
                 avg_height - std_dev, avg_height * 0.6
@@ -506,12 +457,12 @@ def book_spine_infer(
             for i, box in enumerate(book_spine_boxes_dict[str(index)]):
                 height = server_utils.get_box_height(box)
                 valid_boxes.append(box)
-                # if height >= threshold:
-                #     valid_boxes.append(box)
-                # else:
-                #     logger.debug(
-                #         f"第 {index} 张图片第 {i} 个书脊框高度 {height:.2f} 低于阈值 {threshold:.2f}，已排除"
-                #     )
+                if height >= threshold:
+                    valid_boxes.append(box)
+                else:
+                    logger.debug(
+                        f"第 {index} 张图片第 {i} 个书脊框高度 {height:.2f} 低于阈值 {threshold:.2f}，已排除"
+                    )
 
             # 更新书脊框列表
             removed_count = len(book_spine_boxes_dict[str(index)]) - len(valid_boxes)
