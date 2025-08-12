@@ -355,6 +355,10 @@ def book_spine_infer(
         
         #### ------------------- 裁剪有效的区域 begin -------------------
         book_spine_boxs = book_spine_model(unique_image)
+        cv2.imwrite(f"test/test_pic_res/{taskid}/{shelfCode}/{layer}/get_unique_image_{index}.png", unique_image)
+        # output_folder = f"test/test_pic_res/{taskid}/{shelfCode}/{layer}"
+        # os.makedirs(output_folder, exist_ok=True)   
+
 
         logger.debug(f"第 {index} 张图片检测到 {len(book_spine_boxs)} 个书脊")
 
@@ -405,11 +409,11 @@ def book_spine_infer(
                                 logger.debug(
                                     f"发现重叠书脊，从第 {index - 1} 张图片中移除"
                                 )
-                                book_spine_boxes_dict[str(index - 1)] = [
-                                    x
-                                    for x in book_spine_boxes_dict[str(index - 1)]
-                                    if not np.array_equal(x, book_spine_box_tmp)
-                                ]
+                                # book_spine_boxes_dict[str(index - 1)] = [
+                                #     x
+                                #     for x in book_spine_boxes_dict[str(index - 1)]
+                                #     if not np.array_equal(x, book_spine_box_tmp)
+                                # ]
             else:
                 logger.debug("书脊不在书架区域内，跳过")
 
@@ -463,12 +467,13 @@ def book_spine_infer(
             valid_boxes = []
             for i, box in enumerate(book_spine_boxes_dict[str(index)]):
                 height = server_utils.get_box_height(box)
-                if height >= threshold:
-                    valid_boxes.append(box)
-                else:
-                    logger.debug(
-                        f"第 {index} 张图片第 {i} 个书脊框高度 {height:.2f} 低于阈值 {threshold:.2f}，已排除"
-                    )
+                valid_boxes.append(box)
+                # if height >= threshold:
+                #     valid_boxes.append(box)
+                # else:
+                #     logger.debug(
+                #         f"第 {index} 张图片第 {i} 个书脊框高度 {height:.2f} 低于阈值 {threshold:.2f}，已排除"
+                #     )
 
             # 更新书脊框列表
             removed_count = len(book_spine_boxes_dict[str(index)]) - len(valid_boxes)

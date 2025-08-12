@@ -232,6 +232,20 @@ def is_within_unique_area(book_spine_box, unique_area, iou_ratio=0.95):
     unique_area_shifted[:, 1] = unique_area_shifted[:, 1] - y_min + 5
 
     # 填充多边形
+    # --------------------------------- 1
+    book_spine_box_shifted = np.array(book_spine_box_shifted, dtype=np.float32)
+    center1 = book_spine_box_shifted.mean(0)
+    book_spine_box_shifted = book_spine_box_shifted[
+        np.argsort(np.arctan2(book_spine_box_shifted[:,1]-center1[1], book_spine_box_shifted[:,0]-center1[0]))[::-1]
+    ]
+    # --------------------------------- 2
+    unique_area_shifted = np.array(unique_area_shifted, dtype=np.float32)
+    center1 = unique_area_shifted.mean(0)
+    unique_area_shifted = unique_area_shifted[
+        np.argsort(np.arctan2(unique_area_shifted[:,1]-center1[1], unique_area_shifted[:,0]-center1[0]))[::-1]
+    ]
+
+
     cv2.fillPoly(mask1, [np.int32(book_spine_box_shifted)], 255)
     cv2.fillPoly(mask2, [np.int32(unique_area_shifted)], 255)
 

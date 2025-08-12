@@ -20,8 +20,9 @@ class BookSpineModel(BaseModel[Dict, Dict]):
         Returns:
             处理后的数据字典
         """
-        image_rgb = cv2.cvtColor(raw_data, cv2.COLOR_BGR2RGB)
+        # image_rgb = cv2.cvtColor(raw_data, cv2.COLOR_BGR2RGB)
         # 将图像数据转换为PNG格式（你也可以选择JPEG等其他格式）
+        image_rgb = raw_data
         _, buffer = cv2.imencode('.png', image_rgb)
         image_base64 = base64.b64encode(buffer).decode('utf-8')
         return {
@@ -45,7 +46,7 @@ class BookSpineModel(BaseModel[Dict, Dict]):
             box_list.append(item.get("box", []))
         # box_list = sorted(box_list, key=lambda x: x[0])
         box_list = [np.array(box, dtype=np.int32) for box in box_list]
-        box_list = self.result_filter(box_list)
+        # box_list = self.result_filter(box_list)
         return box_list 
     
     def result_filter(self, box_list: list) -> list:
