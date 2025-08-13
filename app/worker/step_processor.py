@@ -317,6 +317,7 @@ def book_spine_infer(
     matrix_dict: dict[str, np.ndarray],
     isShow: bool = False,
     taskid: str = "test-00000000",
+    left_bad_width = 360
 ) -> dict[str, list[np.ndarray]]:
     """
     书脊推理
@@ -336,7 +337,30 @@ def book_spine_infer(
     book_spine_boxes_dict: dict[str, list[np.ndarray]] = {}
 
     logger.debug(f"开始处理 {len(cv_image_list)} 张图片的书脊推理")
+    
+    ########## 预处理下 unique_area_dict #################
+    # 因为灯光等原因，图像尾部像素较灰暗/不清晰，导致识别率不高，这里将尾部区域视作是无效区域
+    # for key,value in unique_area_dict.items()[:-1]:
+    #     unique_area_dict
+    pre_deal_unique_area_dict = {}
+    for index in range(len(cv_image_list))[:-1]:
+        temp = unique_area_dict[str(index)].tolist()
+        x0,y0 = temp[0]
+        x1,y1 = temp[3]
+        x2,y2 = temp[2]
+        x3,y3 = temp[1]
+        
+        x1 = max(x1 - left_bad_width, x0+100)
+        x2 = max(x2 - left_bad_width, x3+100)
+        pre_deal_unique_area_dict[str(index)] = np.array([[x0,y0],[x1,y1],[x2,y2],[x3,y3]])
+    pre_deal_unique_area_dict[str(len(cv_image_list)-1)] = unique_area_dict[str(len(cv_image_list)-1)]
 
+        
+        
+        
+
+
+    #####################################################
     for index, image in enumerate(cv_image_list):
         logger.debug(f"处理第 {index} 张图片的书脊检测")
 
@@ -373,10 +397,12 @@ def book_spine_infer(
             #### -------------------还原裁剪之前的坐标系（也就是整图的坐标系） begin -------------------
             book_spine_box[:,0] = book_spine_box[:,0] + left
             book_spine_box[:,1] = book_spine_box[:,1] + top
-
+            
+            
+            
             if server_utils.is_within_unique_area( 
-                book_spine_box, unique_area_dict[str(index)],iou_ratio=0.3
-            ) in [2]: #[1, 2]:
+                book_spine_box, pre_deal_unique_area_dict[str(index)],iou_ratio=0.3
+            ) in [1, 2]: # [2]
                 logger.debug("书脊在非重叠区域内")
                 book_spine_boxes_dict[str(index)].append(book_spine_box)
 
@@ -398,11 +424,11 @@ def book_spine_infer(
                             logger.debug(
                                 f"发现重叠书脊，从第 {index - 1} 张图片中移除"
                             )
-                            book_spine_boxes_dict[str(index - 1)] = [
-                                x
-                                for x in book_spine_boxes_dict[str(index - 1)]
-                                if not np.array_equal(x, book_spine_box_tmp)
-                            ]
+                            # book_spine_boxes_dict[str(index - 1)] = [
+                            #     x
+                            #     for x in book_spine_boxes_dict[str(index - 1)]
+                            #     if not np.array_equal(x, book_spine_box_tmp)
+                            # ]
             else:
                 logger.debug("书脊不在图像的唯一区内，跳过")
 
@@ -441,9 +467,9 @@ def book_spine_infer(
             )
 
             # 动态计算阈值 (设为平均值减去1个标准差)
-            threshold = max(
-                avg_height - std_dev, avg_height * 0.6
-            )  # 但不低于平均值的60%
+            # threshold = max(
+            #     avg_height - std_dev, avg_height * 0.6
+            # )  # 但不低于平均值的60%
             
             threshold = min(
                 avg_height - std_dev, avg_height * 0.6
@@ -456,7 +482,7 @@ def book_spine_infer(
             valid_boxes = []
             for i, box in enumerate(book_spine_boxes_dict[str(index)]):
                 height = server_utils.get_box_height(box)
-                valid_boxes.append(box)
+                # valid_boxes.append(box)
                 if height >= threshold:
                     valid_boxes.append(box)
                 else:
