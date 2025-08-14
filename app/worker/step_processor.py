@@ -344,14 +344,23 @@ def book_spine_infer(
     #     unique_area_dict
     pre_deal_unique_area_dict = {}
     for index in range(len(cv_image_list))[:-1]:
+        
+        _, im_w = cv_image_list[index].shape[:2]
         temp = unique_area_dict[str(index)].tolist()
         x0,y0 = temp[0]
         x1,y1 = temp[3]
         x2,y2 = temp[2]
         x3,y3 = temp[1]
         
-        x1 = max(x1 - left_bad_width, x0+100)
-        x2 = max(x2 - left_bad_width, x3+100)
+        # x1 = max(x1 - left_bad_width, x0+100)
+        # x2 = max(x2 - left_bad_width, x3+100)
+        if x1 < im_w-left_bad_width:
+            "不用做任何处理"
+            pass 
+        else:  
+            x1 = max(im_w - left_bad_width, x0+100)
+            x2 = max(im_w - left_bad_width, x3+100)
+
         pre_deal_unique_area_dict[str(index)] = np.array([[x0,y0],[x1,y1],[x2,y2],[x3,y3]])
     pre_deal_unique_area_dict[str(len(cv_image_list)-1)] = unique_area_dict[str(len(cv_image_list)-1)]
 
@@ -401,8 +410,8 @@ def book_spine_infer(
             
             
             if server_utils.is_within_unique_area( 
-                book_spine_box, pre_deal_unique_area_dict[str(index)],iou_ratio=0.3
-            ) in [1, 2]: # [2]
+                book_spine_box, pre_deal_unique_area_dict[str(index)],iou_ratio=0.1
+            ) in [2]: # [1, 2]: # [2]
                 logger.debug("书脊在非重叠区域内")
                 book_spine_boxes_dict[str(index)].append(book_spine_box)
 
@@ -419,16 +428,16 @@ def book_spine_infer(
                     
                     # 判断是否与上一张图片的书脊重叠
                     for book_spine_box_tmp in book_spine_boxes_dict[str(index - 1)]:
-                        if server_utils.is_equal_box(book_spine_box_tmp, points_in_A, iou_ratio=0.60):
+                        if server_utils.is_equal_box(book_spine_box_tmp, points_in_A, iou_ratio=0.70):
 
                             logger.debug(
                                 f"发现重叠书脊，从第 {index - 1} 张图片中移除"
                             )
-                            # book_spine_boxes_dict[str(index - 1)] = [
-                            #     x
-                            #     for x in book_spine_boxes_dict[str(index - 1)]
-                            #     if not np.array_equal(x, book_spine_box_tmp)
-                            # ]
+                            book_spine_boxes_dict[str(index - 1)] = [
+                                x
+                                for x in book_spine_boxes_dict[str(index - 1)]
+                                if not np.array_equal(x, book_spine_box_tmp)
+                            ]
             else:
                 logger.debug("书脊不在图像的唯一区内，跳过")
 
@@ -504,6 +513,11 @@ def book_spine_infer(
             if str(i) in book_spine_boxes_dict and book_spine_boxes_dict[str(i)]:
                 # 创建图像副本用于绘制
                 vis_image = cv_image_list[i].copy()
+                
+                # 可视化 pre_deal_unique_area_dict 区域
+                pts = pre_deal_unique_area_dict[str(i)]
+                cv2.polylines(vis_image, [pts.astype(np.int32)], isClosed=True, color=(0, 255, 0), thickness=2)
+                
                 # 绘制书脊框
                 for box_index, box in enumerate(book_spine_boxes_dict[str(i)]):
                     tot_box_index += 1
