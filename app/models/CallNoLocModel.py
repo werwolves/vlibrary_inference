@@ -18,7 +18,9 @@ class CallNoLocModel(BaseModel[Dict, Dict]):
         Returns:
             处理后的数据字典
         """
-        image_rgb = cv2.cvtColor(raw_data, cv2.COLOR_BGR2RGB)
+        # image_rgb = cv2.cvtColor(raw_data, cv2.COLOR_BGR2RGB)
+        image_rgb = raw_data
+
         # 将图像数据转换为PNG格式（你也可以选择JPEG等其他格式）
         _, buffer = cv2.imencode('.png', image_rgb)
         image_base64 = base64.b64encode(buffer).decode('utf-8')

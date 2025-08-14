@@ -59,7 +59,9 @@ class OCRModel(BaseModel[Dict, Dict]):
         # 将图像转换为RGB格式（如果需要）
         # resized_image = self.smart_resize(raw_data)
         resized_image = cv2.rotate(raw_data, cv2.ROTATE_90_COUNTERCLOCKWISE)
-        image_rgb = cv2.cvtColor(resized_image, cv2.COLOR_BGR2RGB)
+        # image_rgb = cv2.cvtColor(resized_image, cv2.COLOR_BGR2RGB)
+        image_rgb = resized_image
+
         # 将图像数据转换为PNG格式（你也可以选择JPEG等其他格式）
         _, buffer = cv2.imencode('.png', image_rgb)
         image_base64 = base64.b64encode(buffer).decode('utf-8')
