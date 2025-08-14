@@ -22,8 +22,10 @@ class XfeatModel(BaseModel[Dict, Dict]):
         assert len(raw_data) == 2, "输入数据必须是2张图片"
         image_list = []
         for image in raw_data:
-            image_rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+            # image_rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+            
             # 将图像数据转换为PNG格式（你也可以选择JPEG等其他格式）
+            image_rgb = image
             _, buffer = cv2.imencode('.png', image_rgb)
             image_base64 = base64.b64encode(buffer).decode('utf-8')
             image_list.append(image_base64)

@@ -346,6 +346,10 @@ def book_spine_infer(
     for index in range(len(cv_image_list))[:-1]:
         
         _, im_w = cv_image_list[index].shape[:2]
+        if unique_area_dict[str(index)] is None:
+            pre_deal_unique_area_dict[str(index)] = None
+            continue
+
         temp = unique_area_dict[str(index)].tolist()
         x0,y0 = temp[0]
         x1,y1 = temp[3]
@@ -407,40 +411,43 @@ def book_spine_infer(
             book_spine_box[:,0] = book_spine_box[:,0] + left
             book_spine_box[:,1] = book_spine_box[:,1] + top
             
-            
-            
-            if server_utils.is_within_unique_area( 
-                book_spine_box, pre_deal_unique_area_dict[str(index)],iou_ratio=0.1
-            ) in [2]: # [1, 2]: # [2]
-                logger.debug("书脊在非重叠区域内")
-                book_spine_boxes_dict[str(index)].append(book_spine_box)
+            if pre_deal_unique_area_dict[str(index)] is not None: 
+                if server_utils.is_within_unique_area( 
+                    book_spine_box, pre_deal_unique_area_dict[str(index)],iou_ratio=0.1
+                ) in [2]: # [1, 2]: # [2]
+                    logger.debug("书脊在非重叠区域内")
+                    book_spine_boxes_dict[str(index)].append(book_spine_box)
 
-                # 如果存在上一张图片的书脊，则需要判断是否与上一张图片的书脊重叠
-                if (
-                    index > 0
-                    and len(book_spine_boxes_dict.get(str(index - 1), [])) > 0
-                ):
-                    logger.debug(f"检查与第 {index - 1} 张图片的书脊重叠情况")
-                    # 将书脊转换到上一张图片的坐标系
-                    points_in_A = server_utils.transform_points_to_source(
-                        book_spine_box, np.linalg.inv(matrix_dict[str(index)])
-                    )
-                    
-                    # 判断是否与上一张图片的书脊重叠
-                    for book_spine_box_tmp in book_spine_boxes_dict[str(index - 1)]:
-                        if server_utils.is_equal_box(book_spine_box_tmp, points_in_A, iou_ratio=0.70):
+                    # 如果存在上一张图片的书脊，则需要判断是否与上一张图片的书脊重叠
+                    if (
+                        index > 0
+                        and len(book_spine_boxes_dict.get(str(index - 1), [])) > 0
+                    ):
+                        logger.debug(f"检查与第 {index - 1} 张图片的书脊重叠情况")
+                        # 将书脊转换到上一张图片的坐标系
+                        points_in_A = server_utils.transform_points_to_source(
+                            book_spine_box, np.linalg.inv(matrix_dict[str(index)])
+                        )
+                        
+                        # 判断是否与上一张图片的书脊重叠
+                        for book_spine_box_tmp in book_spine_boxes_dict[str(index - 1)]:
+                            if server_utils.is_equal_box(book_spine_box_tmp, points_in_A, iou_ratio=0.70):
 
-                            logger.debug(
-                                f"发现重叠书脊，从第 {index - 1} 张图片中移除"
-                            )
-                            book_spine_boxes_dict[str(index - 1)] = [
-                                x
-                                for x in book_spine_boxes_dict[str(index - 1)]
-                                if not np.array_equal(x, book_spine_box_tmp)
-                            ]
+                                logger.debug(
+                                    f"发现重叠书脊，从第 {index - 1} 张图片中移除"
+                                )
+                                book_spine_boxes_dict[str(index - 1)] = [
+                                    x
+                                    for x in book_spine_boxes_dict[str(index - 1)]
+                                    if not np.array_equal(x, book_spine_box_tmp)
+                                ]
+                else:
+                    logger.debug("书脊不在图像的唯一区内，跳过")
             else:
-                logger.debug("书脊不在图像的唯一区内，跳过")
-
+                logger.error(f"第 {index} 张图片的唯一区域为空...........")
+                
+                
+                
     # 对每张图片中的书脊框进行排序
     for index in range(len(cv_image_list)):
         if str(index) in book_spine_boxes_dict:  # 确保列表不为空

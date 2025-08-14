@@ -314,8 +314,8 @@ def test_all():
     # test_pic_path = r"test/test_pic/hefei-rg-7-11"
     # test_pic_path = r"test/test_pic/hefei_tot/7_17"
     # test_pic_path = r"E:\RFID\projects\songtao_jiaojie\sigmodel_test\downloaded_images\20250723"
-    # test_pic_path = r"D:\360MoveData\Users\87486\Desktop\hetu"
-    test_pic_path = r"E:\RFID\projects\songtao_jiaojie\sigmodel_test\downloaded_images-hefei-20250807-L6\20250807"
+    test_pic_path = r"D:\360MoveData\Users\87486\Desktop\hetu"
+    # test_pic_path = r"E:\RFID\projects\songtao_jiaojie\sigmodel_test\downloaded_images-hefei-20250807-L6\20250807"
     for shelfCode in sorted(os.listdir(test_pic_path)):
         # if shelfCode != "08013001001":
         #     continue
