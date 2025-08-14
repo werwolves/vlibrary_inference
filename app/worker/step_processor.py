@@ -520,7 +520,7 @@ def book_spine_infer(
                 
                 # 绘制书脊框
                 for box_index, box in enumerate(book_spine_boxes_dict[str(i)]):
-                    tot_box_index += 1
+                    # tot_box_index += 1
 
                     # box = server_utils.sort_corners(box)
                     box = server_utils.get_clockwise_box(box)
@@ -580,6 +580,7 @@ def book_spine_infer(
                         (255, 255, 255),
                         -1,
                     )
+                    tot_box_index += 1
                 # 保存可视化结果
                 output_folder = f"test/test_pic_res/{taskid}/{shelfCode}/{layer}"
                 os.makedirs(output_folder, exist_ok=True)

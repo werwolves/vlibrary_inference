@@ -289,9 +289,10 @@ def test_ocr_spine_infer_single():
 
 def test_all():
     isShow = True
-    taskid = "test-202508011"
+    taskid = "test-20250814"
     
-    done_task_dir = r"E:\RFID\projects\songtao_jiaojie\company_gitlab\vlibrary_inference\test\test_pic_res\test-202508011"
+    done_task_dir = r"E:\RFID\projects\songtao_jiaojie\company_gitlab\vlibrary_inference\test\test_pic_res\{}".format(taskid)
+
     if not os.path.exists(done_task_dir):
         os.makedirs(done_task_dir)
 
@@ -300,6 +301,7 @@ def test_all():
     done_task_list = []
     for i in os.listdir(done_task_dir):
         done_task_list.append(i)
+    done_task_list = done_task_list[:-1]
     logger.info(f"done_task_list:{done_task_list}")
 
     
@@ -312,13 +314,14 @@ def test_all():
     # test_pic_path = r"test/test_pic/hefei-rg-7-11"
     # test_pic_path = r"test/test_pic/hefei_tot/7_17"
     # test_pic_path = r"E:\RFID\projects\songtao_jiaojie\sigmodel_test\downloaded_images\20250723"
-    test_pic_path = r"D:\360MoveData\Users\87486\Desktop\hetu"
+    # test_pic_path = r"D:\360MoveData\Users\87486\Desktop\hetu"
+    test_pic_path = r"E:\RFID\projects\songtao_jiaojie\sigmodel_test\downloaded_images-hefei-20250807-L6\20250807"
     for shelfCode in sorted(os.listdir(test_pic_path)):
         # if shelfCode != "08013001001":
         #     continue
-        # if shelfCode in done_task_list:
-        #     logger.info(f"skip shelfCode:{shelfCode}")
-        #     continue
+        if shelfCode in done_task_list:
+            logger.info(f"skip shelfCode:{shelfCode}")
+            continue
         
         for layer in sorted(os.listdir(os.path.join(test_pic_path, shelfCode))):
             # if layer != "03":

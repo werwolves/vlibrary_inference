@@ -25,11 +25,13 @@ class BaseModel(Generic[InputType, OutputType], ABC):
         )
         self.session.mount('http://', adapter)
         self.session.mount('https://', adapter)
+        self.session.headers['Connection'] = 'keep-alive'
     @abstractmethod
     def init(self):
         """初始化模型"""
         pass
-    
+    def close(self):
+        self.session.close()
     @abstractmethod
     def preprocess(self, raw_data: Any) -> dict:
         """数据预处理"""
@@ -71,4 +73,7 @@ class BaseModel(Generic[InputType, OutputType], ABC):
         """执行完整的推理流程"""
         model_input = self.preprocess(raw_data)
         model_output = self.sendInferRequest(model_input)
-        return self.postprocess(model_output) 
+        model_output = self.postprocess(model_output) 
+        self.close()
+
+        return model_output
