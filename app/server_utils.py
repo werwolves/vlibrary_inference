@@ -232,6 +232,20 @@ def is_within_unique_area(book_spine_box, unique_area, iou_ratio=0.95):
     unique_area_shifted[:, 1] = unique_area_shifted[:, 1] - y_min + 5
 
     # 填充多边形
+    # --------------------------------- 1
+    book_spine_box_shifted = np.array(book_spine_box_shifted, dtype=np.float32)
+    center1 = book_spine_box_shifted.mean(0)
+    book_spine_box_shifted = book_spine_box_shifted[
+        np.argsort(np.arctan2(book_spine_box_shifted[:,1]-center1[1], book_spine_box_shifted[:,0]-center1[0]))[::-1]
+    ]
+    # --------------------------------- 2
+    unique_area_shifted = np.array(unique_area_shifted, dtype=np.float32)
+    center1 = unique_area_shifted.mean(0)
+    unique_area_shifted = unique_area_shifted[
+        np.argsort(np.arctan2(unique_area_shifted[:,1]-center1[1], unique_area_shifted[:,0]-center1[0]))[::-1]
+    ]
+
+
     cv2.fillPoly(mask1, [np.int32(book_spine_box_shifted)], 255)
     cv2.fillPoly(mask2, [np.int32(unique_area_shifted)], 255)
 
@@ -248,6 +262,78 @@ def is_within_unique_area(book_spine_box, unique_area, iou_ratio=0.95):
         return 2  # 完全在区域内
     else:
         return 1  # 部分在区域内
+
+
+def is_equal_box(book_spine_box, unique_area, iou_ratio=0.95):
+    if unique_area is None:
+        return 0
+    """
+	判断书脊框与区域的位置关系
+	Args:
+		book_spine_box: 书脊框坐标点
+		unique_area: 目标区域坐标点
+	Returns:
+		0: 完全不在区域内
+		1: 部分在区域内
+		2: 完全在区域内
+	"""
+    # 创建掩码图像
+    x_min = min(np.min(book_spine_box[:, 0]), np.min(unique_area[:, 0]))
+    x_max = max(np.max(book_spine_box[:, 0]), np.max(unique_area[:, 0]))
+    y_min = min(np.min(book_spine_box[:, 1]), np.min(unique_area[:, 1]))
+    y_max = max(np.max(book_spine_box[:, 1]), np.max(unique_area[:, 1]))
+
+    # 创建足够大的画布
+    width = int(x_max - x_min + 10)
+    height = int(y_max - y_min + 10)
+
+    # 创建两个掩码
+    mask1 = np.zeros((height, width), dtype=np.uint8)
+    mask2 = np.zeros((height, width), dtype=np.uint8)
+
+    # 将坐标转换到新的坐标系
+    book_spine_box_shifted = book_spine_box.copy()
+    book_spine_box_shifted[:, 0] = book_spine_box_shifted[:, 0] - x_min + 5
+    book_spine_box_shifted[:, 1] = book_spine_box_shifted[:, 1] - y_min + 5
+
+    unique_area_shifted = unique_area.copy()
+    unique_area_shifted[:, 0] = unique_area_shifted[:, 0] - x_min + 5
+    unique_area_shifted[:, 1] = unique_area_shifted[:, 1] - y_min + 5
+
+    # 填充多边形
+    # --------------------------------- 1
+    book_spine_box_shifted = np.array(book_spine_box_shifted, dtype=np.float32)
+    center1 = book_spine_box_shifted.mean(0)
+    book_spine_box_shifted = book_spine_box_shifted[
+        np.argsort(np.arctan2(book_spine_box_shifted[:,1]-center1[1], book_spine_box_shifted[:,0]-center1[0]))[::-1]
+    ]
+    # --------------------------------- 2
+    unique_area_shifted = np.array(unique_area_shifted, dtype=np.float32)
+    center1 = unique_area_shifted.mean(0)
+    unique_area_shifted = unique_area_shifted[
+        np.argsort(np.arctan2(unique_area_shifted[:,1]-center1[1], unique_area_shifted[:,0]-center1[0]))[::-1]
+    ]
+
+
+    cv2.fillPoly(mask1, [np.int32(book_spine_box_shifted)], 255)
+    cv2.fillPoly(mask2, [np.int32(unique_area_shifted)], 255)
+
+    # 计算交集和并集
+    intersection = cv2.bitwise_and(mask1, mask2)
+    book_spine_area = cv2.countNonZero(mask1)
+    unique_area = cv2.countNonZero(mask2)
+    intersection_area = cv2.countNonZero(intersection)
+
+    # 根据重叠比例判断位置关系
+
+    # elif intersection_area >= book_spine_area * 0.95:  # 允许5%的误差
+    if intersection_area >= book_spine_area * iou_ratio and intersection_area >= unique_area * iou_ratio:  # 允许5%的误差
+        return True
+    return False
+
+
+
+
 
 
 # @staticmethod

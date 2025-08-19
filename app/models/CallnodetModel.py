@@ -25,7 +25,9 @@ class CallnodetModel(BaseModel[Dict, Dict]):
         """
         # 逆时针转90度
         raw_data = cv2.rotate(raw_data, cv2.ROTATE_90_COUNTERCLOCKWISE)
-        image_rgb = cv2.cvtColor(raw_data, cv2.COLOR_BGR2RGB)
+        # image_rgb = cv2.cvtColor(raw_data, cv2.COLOR_BGR2RGB)
+        image_rgb = raw_data
+
         # 将图像数据转换为PNG格式（你也可以选择JPEG等其他格式）
         _, buffer = cv2.imencode(".png", image_rgb)
         image_base64 = base64.b64encode(buffer).decode("utf-8")

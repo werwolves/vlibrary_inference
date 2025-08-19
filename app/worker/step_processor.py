@@ -317,6 +317,7 @@ def book_spine_infer(
     matrix_dict: dict[str, np.ndarray],
     isShow: bool = False,
     taskid: str = "test-00000000",
+    left_bad_width = 360
 ) -> dict[str, list[np.ndarray]]:
     """
     书脊推理
@@ -336,7 +337,43 @@ def book_spine_infer(
     book_spine_boxes_dict: dict[str, list[np.ndarray]] = {}
 
     logger.debug(f"开始处理 {len(cv_image_list)} 张图片的书脊推理")
+    
+    ########## 预处理下 unique_area_dict #################
+    # 因为灯光等原因，图像尾部像素较灰暗/不清晰，导致识别率不高，这里将尾部区域视作是无效区域
+    # for key,value in unique_area_dict.items()[:-1]:
+    #     unique_area_dict
+    pre_deal_unique_area_dict = {}
+    for index in range(len(cv_image_list))[:-1]:
+        
+        _, im_w = cv_image_list[index].shape[:2]
+        if unique_area_dict[str(index)] is None:
+            pre_deal_unique_area_dict[str(index)] = None
+            continue
 
+        temp = unique_area_dict[str(index)].tolist()
+        x0,y0 = temp[0]
+        x1,y1 = temp[3]
+        x2,y2 = temp[2]
+        x3,y3 = temp[1]
+        
+        # x1 = max(x1 - left_bad_width, x0+100)
+        # x2 = max(x2 - left_bad_width, x3+100)
+        if x1 < im_w-left_bad_width:
+            "不用做任何处理"
+            pass 
+        else:  
+            x1 = max(im_w - left_bad_width, x0+100)
+            x2 = max(im_w - left_bad_width, x3+100)
+
+        pre_deal_unique_area_dict[str(index)] = np.array([[x0,y0],[x1,y1],[x2,y2],[x3,y3]])
+    pre_deal_unique_area_dict[str(len(cv_image_list)-1)] = unique_area_dict[str(len(cv_image_list)-1)]
+
+        
+        
+        
+
+
+    #####################################################
     for index, image in enumerate(cv_image_list):
         logger.debug(f"处理第 {index} 张图片的书脊检测")
 
@@ -347,41 +384,37 @@ def book_spine_infer(
 
         # 模型推理
         #### ------------------- 裁剪有效的区域 begin -------------------
+        whole_img_h, whole_img_w, = image.shape[:2]
+
+        # 使用 该图的唯一区域 进行推理
         unique_zone_box = unique_area_dict[str(index)]
         left, right = int(unique_zone_box[:,0].min()), int(unique_zone_box[:,0].max())
         top, bottom = int(unique_zone_box[:,1].min()), int(unique_zone_box[:,1].max())
+        left = max(0,left-200)
+
         unique_image = image[top:bottom, left:right, :]
         
         
         #### ------------------- 裁剪有效的区域 begin -------------------
         book_spine_boxs = book_spine_model(unique_image)
+        # cv2.imwrite(f"test/test_pic_res/{taskid}/{shelfCode}/{layer}/get_shelf_loc_image_{index}.png", unique_zone_box)
+        # output_folder = f"test/test_pic_res/{taskid}/{shelfCode}/{layer}"
+        # os.makedirs(output_folder, exist_ok=True)   
+
 
         logger.debug(f"第 {index} 张图片检测到 {len(book_spine_boxs)} 个书脊")
 
         book_spine_boxes_dict[str(index)] = []
-        for book_spine_box in book_spine_boxs:
-            #### -------------------还原裁剪之前的坐标系 begin -------------------
+        for book_no, book_spine_box in enumerate(book_spine_boxs):
+
+            #### -------------------还原裁剪之前的坐标系（也就是整图的坐标系） begin -------------------
             book_spine_box[:,0] = book_spine_box[:,0] + left
             book_spine_box[:,1] = book_spine_box[:,1] + top
             
-            
-            # cv2.polylines(image, [book_spine_box], isClosed=True, color=(0, 255, 0), thickness=3)
-
-        #### -------------------还原裁剪之前的坐标系 end -------------------
-            # 判断书脊是否在书架区域
-            # 书籍必须在书架区域内部，与书架区域相交是无效的
-            if (
-                server_utils.is_within_unique_area(
-                    book_spine_box, shelfLocInfer_area_dict[str(index)]
-                )
-                == 2
-            ):
-                logger.debug("书脊在书架区域内")
-                # 判断书脊是否在非重叠区域
-                # 书籍可以与非重叠区域相交，但是不能在非重叠区域外部
-                if server_utils.is_within_unique_area(
-                    book_spine_box, unique_area_dict[str(index)]
-                ) in [1, 2]:
+            if pre_deal_unique_area_dict[str(index)] is not None: 
+                if server_utils.is_within_unique_area( 
+                    book_spine_box, pre_deal_unique_area_dict[str(index)],iou_ratio=0.1
+                ) in [2]: # [1, 2]: # [2]
                     logger.debug("书脊在非重叠区域内")
                     book_spine_boxes_dict[str(index)].append(book_spine_box)
 
@@ -398,10 +431,8 @@ def book_spine_infer(
                         
                         # 判断是否与上一张图片的书脊重叠
                         for book_spine_box_tmp in book_spine_boxes_dict[str(index - 1)]:
-                            # 如果重叠，则删除上一张图片的书脊 ---------------------------- 这里可能出现问题
-                            if server_utils.is_within_unique_area(
-                                book_spine_box_tmp, points_in_A, iou_ratio=0.90
-                            ) in [2]:    # [1, 2]:
+                            if server_utils.is_equal_box(book_spine_box_tmp, points_in_A, iou_ratio=0.70):
+
                                 logger.debug(
                                     f"发现重叠书脊，从第 {index - 1} 张图片中移除"
                                 )
@@ -410,9 +441,13 @@ def book_spine_infer(
                                     for x in book_spine_boxes_dict[str(index - 1)]
                                     if not np.array_equal(x, book_spine_box_tmp)
                                 ]
+                else:
+                    logger.debug("书脊不在图像的唯一区内，跳过")
             else:
-                logger.debug("书脊不在书架区域内，跳过")
-
+                logger.error(f"第 {index} 张图片的唯一区域为空...........")
+                
+                
+                
     # 对每张图片中的书脊框进行排序
     for index in range(len(cv_image_list)):
         if str(index) in book_spine_boxes_dict:  # 确保列表不为空
@@ -463,6 +498,7 @@ def book_spine_infer(
             valid_boxes = []
             for i, box in enumerate(book_spine_boxes_dict[str(index)]):
                 height = server_utils.get_box_height(box)
+                # valid_boxes.append(box)
                 if height >= threshold:
                     valid_boxes.append(box)
                 else:
@@ -479,12 +515,20 @@ def book_spine_infer(
 
     # 可视化处理结果
     if isShow:
+        tot_box_index = 0
         for i in range(len(cv_image_list)):
             if str(i) in book_spine_boxes_dict and book_spine_boxes_dict[str(i)]:
                 # 创建图像副本用于绘制
                 vis_image = cv_image_list[i].copy()
+                
+                # 可视化 pre_deal_unique_area_dict 区域
+                pts = pre_deal_unique_area_dict[str(i)]
+                cv2.polylines(vis_image, [pts.astype(np.int32)], isClosed=True, color=(0, 255, 0), thickness=2)
+                
                 # 绘制书脊框
                 for box_index, box in enumerate(book_spine_boxes_dict[str(i)]):
+                    # tot_box_index += 1
+
                     # box = server_utils.sort_corners(box)
                     box = server_utils.get_clockwise_box(box)
                     # 获取框的中心点
@@ -499,7 +543,7 @@ def book_spine_infer(
                     )  # 向上偏移10个像素
                     cv2.putText(
                         vis_image,
-                        str(box_index),
+                        str(tot_box_index),
                         text_pos,
                         cv2.FONT_HERSHEY_SIMPLEX,
                         1.0,  # 字体大小
@@ -543,6 +587,7 @@ def book_spine_infer(
                         (255, 255, 255),
                         -1,
                     )
+                    tot_box_index += 1
                 # 保存可视化结果
                 output_folder = f"test/test_pic_res/{taskid}/{shelfCode}/{layer}"
                 os.makedirs(output_folder, exist_ok=True)

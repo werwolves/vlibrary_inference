@@ -289,9 +289,10 @@ def test_ocr_spine_infer_single():
 
 def test_all():
     isShow = True
-    taskid = "test-20250805"
+    taskid = "test-20250814"
     
-    done_task_dir = r"E:\RFID\projects\songtao_jiaojie\company_gitlab\vlibrary_inference\test\test_pic_res\test-20250804"
+    done_task_dir = r"E:\RFID\projects\songtao_jiaojie\company_gitlab\vlibrary_inference\test\test_pic_res\{}".format(taskid)
+
     if not os.path.exists(done_task_dir):
         os.makedirs(done_task_dir)
 
@@ -300,6 +301,7 @@ def test_all():
     done_task_list = []
     for i in os.listdir(done_task_dir):
         done_task_list.append(i)
+    done_task_list = done_task_list[:-1]
     logger.info(f"done_task_list:{done_task_list}")
 
     
@@ -311,9 +313,11 @@ def test_all():
     # test_pic_path = r"test/test_pic/hefei_7_17"
     # test_pic_path = r"test/test_pic/hefei-rg-7-11"
     # test_pic_path = r"test/test_pic/hefei_tot/7_17"
-    test_pic_path = r"E:\RFID\projects\songtao_jiaojie\sigmodel_test\downloaded_images\20250723"
+    # test_pic_path = r"E:\RFID\projects\songtao_jiaojie\sigmodel_test\downloaded_images\20250723"
+    # test_pic_path = r"D:\360MoveData\Users\87486\Desktop\hetu"
+    test_pic_path = r"E:\RFID\projects\songtao_jiaojie\sigmodel_test\downloaded_images-hefei-20250807-L6\20250807"
     for shelfCode in sorted(os.listdir(test_pic_path)):
-        # if shelfCode != "08013001001":
+        # if shelfCode != "06010302001":
         #     continue
         if shelfCode in done_task_list:
             logger.info(f"skip shelfCode:{shelfCode}")
@@ -400,28 +404,28 @@ def test_all():
             """
             most_similar_callno_dict:{"0":"callno内容","1":"callno内容",....}   ====> 对一层的书， 做 索书号到条码号（uid）的映射!!!
             """
-            for key, value in most_similar_callno_dict.items():
-                this_callno_match_uid_flag = False
-                uuid_ready_list = get_uuid(value)  # 求该索书号对应的uid列表
-                for uuid in uuid_ready_list:
-                    if uuid in uuid_list and len(uuid_ready_list) > 1:
-                        logger.info(f"uuid:{uuid} is used...")
-                        continue
-                    else:
-                        uuid_list.append(uuid)
-                        this_callno_match_uid_flag = True
-                        break
-                if not this_callno_match_uid_flag:  
-                    logger.info(f"序号为{key}:{value}的图书, 无法匹配到uid")
-            output_folder = f"test/test_pic_res/{taskid}/{shelfCode}/{layer}/uid_rec.txt"
-            with open(output_folder,'w',encoding='utf-8') as writer:
-                for uid in uuid_list:
-                    con = uid + "\n"
-                    writer.write(con)
+            # for key, value in most_similar_callno_dict.items():
+            #     this_callno_match_uid_flag = False
+            #     uuid_ready_list = get_uuid(value)  # 求该索书号对应的uid列表
+            #     for uuid in uuid_ready_list:
+            #         if uuid in uuid_list and len(uuid_ready_list) > 1:
+            #             logger.info(f"uuid:{uuid} is used...")
+            #             continue
+            #         else:
+            #             uuid_list.append(uuid)
+            #             this_callno_match_uid_flag = True
+            #             break
+            #     if not this_callno_match_uid_flag:  
+            #         logger.info(f"序号为{key}:{value}的图书, 无法匹配到uid")
+            # output_folder = f"test/test_pic_res/{taskid}/{shelfCode}/{layer}/uid_rec.txt"
+            # with open(output_folder,'w',encoding='utf-8') as writer:
+            #     for uid in uuid_list:
+            #         con = uid + "\n"
+            #         writer.write(con)
             
-            logger.info(f"uuid_list:{uuid_list}")
-            logger.info(f"most_similar_callno_dict_len:{len(most_similar_callno_dict)}")
-            logger.info(f"uuid_list_len:{len(uuid_list)}")
+            # logger.info(f"uuid_list:{uuid_list}")
+            # logger.info(f"most_similar_callno_dict_len:{len(most_similar_callno_dict)}")
+            # logger.info(f"uuid_list_len:{len(uuid_list)}")
             
             
             
