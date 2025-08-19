@@ -7,7 +7,8 @@ import cv2
 import Levenshtein
 import numpy as np
 from tabulate import tabulate
-
+import zxingcpp
+from pyzbar.pyzbar import decode as pybar_decode
 logger = logging.getLogger("uvicorn")
 
 
@@ -882,3 +883,81 @@ def tint_line_side(img, pt1, pt2, color_bgr, alpha=0.4, side='below'):
     blended[mask] = alpha * overlay[mask] + (1 - alpha) * img[mask]
 
     return blended.astype(np.uint8)
+
+
+
+class QR_reser:
+    @staticmethod
+    def order_points(pts):
+        """
+        将 4 个点按 左上、右上、右下、左下 排序
+        pts: list of (x, y)
+        return: np.array shape=(4,2)
+        """
+        pts = np.array(pts, dtype="float32")
+        # 按 y 升序，前两个是上边，后两个是下边
+        pts = pts[np.argsort(pts[:, 1])]
+        top2 = pts[:2]
+        bottom2 = pts[2:]
+        # 上边两个点按 x 升序：左上、右上
+        top2 = top2[np.argsort(top2[:, 0])]
+        # 下边两个点按 x 降序：右下、左下
+        bottom2 = bottom2[np.argsort(bottom2[:, 0])[::-1]]
+        return np.array([top2[0], top2[1], bottom2[0], bottom2[1]])
+    @staticmethod
+    def zxingcpp_rec(cv_img):
+        to_scan_qrcode = cv2.cvtColor(cv_img, cv2.COLOR_BGR2GRAY)
+        to_scan_qrcode = cv2.adaptiveThreshold(
+            to_scan_qrcode,
+            255,
+            cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+            cv2.THRESH_BINARY,
+            99,
+            2,
+        )
+        decoderesults = zxingcpp.read_barcodes(
+            to_scan_qrcode,
+            formats=zxingcpp.BarcodeFormat.QRCode,
+            try_rotate=True,
+            # try_invert=True,
+            text_mode=zxingcpp.TextMode.Plain,
+        )
+        result = []
+        for DecodeResult in decoderesults:
+            top_left = DecodeResult.position.top_left.x, DecodeResult.position.top_left.y
+            top_right = DecodeResult.position.top_right.x, DecodeResult.position.top_right.y 
+            
+            bottom_left = DecodeResult.position.bottom_left.x, DecodeResult.position.bottom_left.y
+            bottom_right = DecodeResult.position.bottom_right.x, DecodeResult.position.bottom_right.y
+            text = DecodeResult.text
+            rec_con = {}
+            rec_con['pos'] = [top_left,top_right,bottom_right,bottom_left] 
+            rec_con['text'] = text
+            result.append(rec_con)
+        return result
+    
+    
+    
+    
+    @staticmethod
+    def zbar_rec(cv_img):
+        detections =  [obj for obj in pybar_decode(cv_img) if obj.type == 'QRCODE']
+        result = []
+        for detection in detections:
+            text = detection.data.decode('utf-8')
+            if text is None:
+                continue
+            polygon = detection.polygon
+            points = [(p.x, p.y) for p in polygon]
+            tl, tr, br, bl = QR_reser.order_points(points)   
+            rec_con = {}
+            rec_con['pos'] = [tl, tr, br, bl] 
+            rec_con['text'] = text
+            result.append(rec_con)
+        return result
+    @staticmethod      
+    def comprehensive_rec(cv_img):
+        results = QR_reser.zxingcpp_rec(cv_img)
+        if len(results)==0:
+            results = QR_reser.zbar_rec(cv_img)
+        return results

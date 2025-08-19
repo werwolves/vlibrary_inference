@@ -42,14 +42,15 @@ def main_process():
     taskList = []
     decode_result = []
     test_img_dir = r"E:\RFID\projects\songtao_jiaojie\sigmodel_test\downloaded_images_bohai_keji\20250801"
+    test_img_dir = r"E:\RFID\projects\songtao_jiaojie\sigmodel_test\downloaded_images_bohai_keji\20250815\test_imgs\1"
     # test_img_dir = r"E:\RFID\projects\songtao_jiaojie\sigmodel_test\downloaded_images_bohai_keji\test"
     
     result_dir = r'result_qreader/'
 
-    if os.path.exists(result_dir):
-        import shutil
-        shutil.rmtree(result_dir)
-    os.makedirs(result_dir)
+    # if os.path.exists(result_dir):
+    #     import shutil
+    #     shutil.rmtree(result_dir)
+    # os.makedirs(result_dir)
     
     for i in os.listdir(test_img_dir):
         # if i != "FL0101003-05-14.jpg.jpg":
@@ -169,12 +170,12 @@ def main_process():
                         cv_image_raw = tint_line_side(cv_image_raw, top_left, bottom_left, color_bgr=fill_color, alpha=alpha,side="left")
 
                 print(f"qrcode_left_x:{qrcode_left_x},relu:{cv_image_raw.shape[1] / 2}")
-                # window_name = 'Image Window'  
-                # cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)  # 使用NORMAL标志允许调整窗口大小  
-                # cv2.resizeWindow(window_name, 2000, 1080)  # 设置窗口的初始宽度和高度 
-                # cv2.imshow(window_name, cv_image_raw)
-                # cv2.waitKey(0)
-                # cv2.destroyAllWindows()
+                window_name = 'Image Window'  
+                cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)  # 使用NORMAL标志允许调整窗口大小  
+                cv2.resizeWindow(window_name, 2000, 1080)  # 设置窗口的初始宽度和高度 
+                cv2.imshow(window_name, cv_image_raw)
+                cv2.waitKey(0)
+                cv2.destroyAllWindows()
         save_img = os.path.join(result_dir, i)  
         cv2.imwrite(save_img, cv_image_raw)     
 
