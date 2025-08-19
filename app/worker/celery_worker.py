@@ -112,7 +112,8 @@ def main_process(paramsFromRobot):
                     
                 if shelf_layer_code == DecodeResult.text:  # 架 + 层 全部对应上
                     print("-="*10)
-                    print(f"find shelf_layer_code:{shelf_layer_code} in qrcode text:{DecodeResult.text}")
+                    logger.info(f"find shelf_layer_code:{shelf_layer_code} in qrcode text:{DecodeResult.text}")
+
 
                     if qrcode_left_x >= cv_image_raw.shape[1] / 2:
                         # 将 二维码下边沿处（在加上二维码的高度处）， 涂上颜色

@@ -21,8 +21,8 @@ def main_process():
     start_time = time.time()
     taskList = []
     decode_result = []
-    test_img_dir = r"E:\RFID\projects\songtao_jiaojie\sigmodel_test\downloaded_images_bohai_keji\20250801"
-
+    # test_img_dir = r"E:\RFID\projects\songtao_jiaojie\sigmodel_test\downloaded_images_bohai_keji\20250801"
+    test_img_dir = r"E:\RFID\projects\songtao_jiaojie\sigmodel_test\downloaded_images_bohai_keji\20250815\9"
     
     result_dir = r'result/'
     if os.path.exists(result_dir):
@@ -78,8 +78,10 @@ def main_process():
         print(f"-=========================decoderesults:{decoderesults}")
         if len(decoderesults) != 0:
             # 利用二维码，将无效区域涂色 的相关设置
-            fill_color = (255,255,255) # 颜色
-            alpha = 1 # 0.35  # 透明程度
+            # fill_color = (255,255,255) # 颜色
+            # alpha = 1 # 0.35  # 透明程度
+            fill_color = (0,0,255) # 颜色
+            alpha = 0.35 # 0.35  # 透明程度
             for DecodeResult in decoderesults:
                 top_left = DecodeResult.position.top_left.x, DecodeResult.position.top_left.y
                 top_right = DecodeResult.position.top_right.x, DecodeResult.position.top_right.y 
