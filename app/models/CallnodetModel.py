@@ -53,6 +53,14 @@ class CallnodetModel(BaseModel[Dict, Dict]):
         # return infer_res
         logger.info(f"infer_res:{infer_res}")
         for infer_item in infer_res:
+            # try:
+            #     infer_item["pred"]
+            # except:
+            #     continue
+
+        
+            
+            
             if infer_item["pred"] == "TITLE":
                 title_str += infer_item["transcription"]
             # elif infer_item["pred"] == "CALL_NO":

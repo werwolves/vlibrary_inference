@@ -289,7 +289,7 @@ def test_ocr_spine_infer_single():
 
 def test_all():
     isShow = True
-    taskid = "test-20250814"
+    taskid = "test-20250819"
     
     done_task_dir = r"E:\RFID\projects\songtao_jiaojie\company_gitlab\vlibrary_inference\test\test_pic_res\{}".format(taskid)
 
@@ -317,8 +317,8 @@ def test_all():
     # test_pic_path = r"D:\360MoveData\Users\87486\Desktop\hetu"
     test_pic_path = r"E:\RFID\projects\songtao_jiaojie\sigmodel_test\downloaded_images-hefei-20250807-L6\20250807"
     for shelfCode in sorted(os.listdir(test_pic_path)):
-        # if shelfCode != "06010302001":
-        #     continue
+        if shelfCode != "06010102003":
+            continue
         if shelfCode in done_task_list:
             logger.info(f"skip shelfCode:{shelfCode}")
             continue
