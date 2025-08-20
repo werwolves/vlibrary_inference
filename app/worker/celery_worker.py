@@ -168,7 +168,7 @@ def assemble_result(decode_result_list):
             if item not in for_return_list:
                 # 广州大学校验逻辑
                 # if re.match('^H000[0-3][0-9]{2}$', item):
-                if re.match("^A\d{7}$", item):
+                # if re.match("^A\d{7}$", item): # 广州大学的条码规则,其他地方暂时屏蔽
                     for_return_list.append(item)
     if len(for_return_list) > 0:
         return for_return_list
