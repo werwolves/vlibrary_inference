@@ -29,6 +29,8 @@ dependencies = [
     "scikit-learn>=1.6.1,<2",
     "pipdeptree>=2.26.0",
     "opencv-python-headless>=4.11.0.86",
+    "poetry>=2.1.4",
+    "pyzbar>=0.1.9",
 ]
 
 [build-system]

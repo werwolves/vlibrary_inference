@@ -7,7 +7,8 @@ import cv2
 import Levenshtein
 import numpy as np
 from tabulate import tabulate
-
+import zxingcpp
+from pyzbar.pyzbar import decode as pybar_decode
 logger = logging.getLogger("uvicorn")
 
 
@@ -893,6 +894,7 @@ def get_clockwise_box(boxes):
 
 
 
+
 from collections import Counter
 
 # def get_strlist_iou(a, b):
@@ -929,3 +931,169 @@ def get_strlist_iou(a, b):
 
     # 按出现次数之和取最大值
     return max(intersection_counts, key=lambda x: x[1] + x[2])[0]
+
+def fill_below_line(img, pt1, pt2, color=(0, 255, 0), inplace=False):
+    """
+    将 img 中直线 pt1->pt2 的下方区域全部涂成 color。
+    :param img:      ndarray, shape (H, W, 3) 或 (H, W), dtype uint8
+    :param pt1:      (x1, y1) 线段起点
+    :param pt2:      (x2, y2) 线段终点
+    :param color:    (B, G, R) 或 (Gray,) 目标颜色
+    :param inplace:  是否原地修改；False 返回新图
+    :return:         处理后的图像
+    """
+    if not inplace:
+        img = img.copy()
+
+    # 1. 统一为三通道
+    if img.ndim == 2:
+        img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
+    h, w = img.shape[:2]
+
+    # 2. 计算直线一般式 Ax+By+C=0
+    (x1, y1), (x2, y2) = pt1, pt2
+    A = y2 - y1
+    B = x1 - x2
+    C = x2 * y1 - x1 * y2
+
+    # 3. 构建网格坐标
+    xs, ys = np.meshgrid(np.arange(w), np.arange(h))
+    # 符号函数：sign = A*x + B*y + C
+    sign = A * xs + B * ys + C
+
+    # 4. 判定“下方”
+    # 如果直线从左到右，下方是 sign < 0
+    # 为了确保方向一致性，我们让 (x2-x1) 为正时，下方为 sign < 0
+    if x2 > x1:
+        mask = sign < 0
+    else:
+        mask = sign > 0
+
+    # 5. 涂色
+    img[mask] = color
+    return img
+
+def tint_line_side(img, pt1, pt2, color_bgr, alpha=0.4, side='below'):
+    """
+    在线段 pt1->pt2 的指定侧区域叠加半透明颜色，不破坏原图内容。
+    :param img:      ndarray (H, W, 3) uint8
+    :param pt1:      (x1, y1)
+    :param pt2:      (x2, y2)
+    :param color_bgr:(B, G, R) 0-255
+    :param alpha:    0~1 透明度
+    :param side:     'left' | 'right' | 'above' | 'below'
+    :return:         与原图同尺寸的新图
+    """
+    assert side in {'left', 'right', 'above', 'below'}, "side must be one of ['left','right','above','below']"
+
+    img = img.astype(np.float32)
+    h, w = img.shape[:2]
+    (x1, y1), (x2, y2) = pt1, pt2
+
+    # 网格坐标
+    xs, ys = np.meshgrid(np.arange(w), np.arange(h))
+
+    if side in {'left', 'right'}:
+        # 法向量 (dx, dy) = (y2-y1, -(x2-x1))，点积判断左右
+        dx = y2 - y1
+        dy = -(x2 - x1)
+        sign = dx * (xs - x1) + dy * (ys - y1)
+        mask = sign > 0 if side == 'right' else sign < 0
+
+    else:  # 'above' or 'below'
+        # 直线一般式 Ax+By+C=0
+        A = y2 - y1
+        B = x1 - x2
+        C = x2 * y1 - x1 * y2
+        sign = A * xs + B * ys + C
+        # 线段方向：x2>x1 时下方为 sign<0；统一判断
+        if x2 != x1:
+            mask = sign < 0 if side == 'below' else sign > 0
+        else:  # 垂直线，用 y 判断
+            mask = ys > max(y1, y2) if side == 'below' else ys < min(y1, y2)
+
+    # 叠加颜色
+    overlay = np.full_like(img, color_bgr, dtype=np.float32)
+    blended = img.copy()
+    blended[mask] = alpha * overlay[mask] + (1 - alpha) * img[mask]
+
+    return blended.astype(np.uint8)
+
+
+
+class QR_reser:
+    @staticmethod
+    def order_points(pts):
+        """
+        将 4 个点按 左上、右上、右下、左下 排序
+        pts: list of (x, y)
+        return: np.array shape=(4,2)
+        """
+        pts = np.array(pts, dtype="float32")
+        # 按 y 升序，前两个是上边，后两个是下边
+        pts = pts[np.argsort(pts[:, 1])]
+        top2 = pts[:2]
+        bottom2 = pts[2:]
+        # 上边两个点按 x 升序：左上、右上
+        top2 = top2[np.argsort(top2[:, 0])]
+        # 下边两个点按 x 降序：右下、左下
+        bottom2 = bottom2[np.argsort(bottom2[:, 0])[::-1]]
+        return np.array([top2[0], top2[1], bottom2[0], bottom2[1]])
+    @staticmethod
+    def zxingcpp_rec(cv_img):
+        to_scan_qrcode = cv2.cvtColor(cv_img, cv2.COLOR_BGR2GRAY)
+        to_scan_qrcode = cv2.adaptiveThreshold(
+            to_scan_qrcode,
+            255,
+            cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+            cv2.THRESH_BINARY,
+            99,
+            2,
+        )
+        decoderesults = zxingcpp.read_barcodes(
+            to_scan_qrcode,
+            formats=zxingcpp.BarcodeFormat.QRCode,
+            try_rotate=True,
+            # try_invert=True,
+            text_mode=zxingcpp.TextMode.Plain,
+        )
+        result = []
+        for DecodeResult in decoderesults:
+            top_left = DecodeResult.position.top_left.x, DecodeResult.position.top_left.y
+            top_right = DecodeResult.position.top_right.x, DecodeResult.position.top_right.y 
+            
+            bottom_left = DecodeResult.position.bottom_left.x, DecodeResult.position.bottom_left.y
+            bottom_right = DecodeResult.position.bottom_right.x, DecodeResult.position.bottom_right.y
+            text = DecodeResult.text
+            rec_con = {}
+            rec_con['pos'] = [top_left,top_right,bottom_right,bottom_left] 
+            rec_con['text'] = text
+            result.append(rec_con)
+        return result
+    
+    
+    
+    
+    @staticmethod
+    def zbar_rec(cv_img):
+        detections =  [obj for obj in pybar_decode(cv_img) if obj.type == 'QRCODE']
+        result = []
+        for detection in detections:
+            text = detection.data.decode('utf-8')
+            if text is None:
+                continue
+            polygon = detection.polygon
+            points = [(p.x, p.y) for p in polygon]
+            tl, tr, br, bl = QR_reser.order_points(points)   
+            rec_con = {}
+            rec_con['pos'] = [tl, tr, br, bl] 
+            rec_con['text'] = text
+            result.append(rec_con)
+        return result
+    @staticmethod      
+    def comprehensive_rec(cv_img):
+        results = QR_reser.zxingcpp_rec(cv_img)
+        if len(results)==0:
+            results = QR_reser.zbar_rec(cv_img)
+        return results
+

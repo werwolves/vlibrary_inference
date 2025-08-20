@@ -31,9 +31,15 @@ redis:
   database: 10
 global_var:
   robot_pic:
-    width: 3840
-    height: 2160
+    # 机器人拍照的图像大小为3840*2160
+    # width: 3840
+    # height: 2160
+    # 天花板摄像头拍照的图像大小为2560*1440
+    width: 2560
+    height: 1440
+
     rotationAngleRange: 30
+    # 机器人拍照的图像大小为3840*2160
     level_1_cut: 2160
     level_2_cut: 2160
     level_3_cut: 2160
@@ -41,6 +47,17 @@ global_var:
     level_5_cut: 2160
     level_6_cut: 2160
     level_7_cut: 2160
+    # 天花板摄像头拍照的图像大小为2560*1440
+    level_1_cut: 1440
+    level_2_cut: 1440
+    level_3_cut: 1440
+    level_4_cut: 1440
+    level_5_cut: 1440
+    level_6_cut: 1440
+    level_7_cut: 1440
+    # 作为保留字段
+    rotate_line:
+      - '0105'
   baseline:
     address: 'http://127.0.0.1:8080'
     feature_url: '/feature/get'

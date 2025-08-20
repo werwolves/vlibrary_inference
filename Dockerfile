@@ -12,12 +12,13 @@ WORKDIR /build
 COPY pyproject.toml uv.lock ./
 
 # 创建虚拟环境并安装依赖
+
 RUN uv sync --frozen
 
 # 运行阶段
 FROM ghcr.io/astral-sh/uv:python3.12-bookworm
 # FROM python:3.12-slim
-
+RUN apt-get update && apt-get install -y libzbar0 && rm -rf /var/lib/apt/lists/*
 # 设置工作目录
 WORKDIR /vlibrary_inference
 
