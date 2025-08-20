@@ -36,7 +36,8 @@ if [ -z "$version" ]; then
     
     # 递增小版本号
     patch=$((patch + 1))
-    version="${major}.${minor}.${patch}"
+    # version="${major}.${minor}.${patch}" # 
+    version="beta${major}.${minor}.${patch}"
     echo "自动递增版本号: ${version}"
 fi
 

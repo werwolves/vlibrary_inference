@@ -71,7 +71,7 @@ def main_process(paramsFromRobot):
         #             cv_image_raw[0:img_height, 0:qrcode_x] = (0, 0, 0)
         # ------------- 天花板摄像头方案的代码 --------------- begin
         
-        QR_reser = QR_reser()
+        # QR_reser = QR_RESER()
         results = QR_reser.comprehensive_rec(cv_image_raw)
         if len(results) != 0:
             # 利用二维码，将无效区域涂色 的相关设置
@@ -100,7 +100,7 @@ def main_process(paramsFromRobot):
                 # ---------------- 图像名称信息 ---------------
                 # 书架号, 层号
                 shelfcode_raw, layer_raw = shelfCode, layer# shelfCode.split("-")
-        
+                layer_raw = "%02d" % int(layer_raw)
                 if qrcode_left_x < 0:
                     qrcode_left_x = 0
                 # step1 ===> 同架 且 同层  
