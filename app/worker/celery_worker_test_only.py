@@ -23,7 +23,7 @@ from app import global_var#, oss_init
 
 # from .celery_app import celery_app
 from app.worker.celery_app import celery_app
-from app.server_utils import tint_line_side, QR_reser
+from app.server_utils import tint_line_side, QR_reser,SplitLayer
 
 
 ############## 保存图像目录 begin ##############
@@ -48,8 +48,11 @@ def main_process(paramsFromRobot):
     start_time = time.time()
     taskList = []
     decode_result = []
+    name_l = []
+    img_l = []
     for index, pictureVO in enumerate(paramsFromRobot.pictureVOs):
         img_name = os.path.basename(pictureVO.url)
+        name_l.append(img_name)
         cv_image_raw = cv2.imread(pictureVO.url)
         # cv_image_raw = oss_init.oss.get_picture_from_oss(pictureVO.url)
         # cv_image_raw = cv2.rotate(cv_image_raw, cv2.ROTATE_90_COUNTERCLOCKWISE) # 适应机器人拍照为正向图像，无需再做旋转 2025-7-16
@@ -119,11 +122,20 @@ def main_process(paramsFromRobot):
         
         # ------------- 天花板摄像头方案的代码 --------------- end
         cv_image = cv_image_raw
+        img_l.append(cv_image)
         cv2.imwrite(os.path.join(save_dir, img_name), cv_image)
-        decode_result.append(parallel_decode(cv_image))
+        decode_result.append(parallel_decode(cv_image)) # [[BarcodeText, origin_dot_x, origin_dot_y],...  ]
     ################################# 在没有二维码的视角中，通过算法将上下2层条形码区分，挑选出来 ######################################### 
+   
+    for index, this_img_res in enumerate(decode_result):
+        corrd = []
+        for res in this_img_res:
+            corrd.append(res[1:])
     
-    
+        layers = SplitLayer.split_layers(np.array(corrd))
+        img = SplitLayer.show(img_l[index], layers)
+        cv2.imwrite(os.path.join(save_dir, name_l[index]), img)
+
     #################################################################################################################################
     final_result = assemble_result(decode_result)
     print(f"final_result: {final_result}")
