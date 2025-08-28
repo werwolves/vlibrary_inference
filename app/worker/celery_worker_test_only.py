@@ -8,7 +8,7 @@ import requests
 import zxingcpp
 # from celery import current_task
 import pathlib,sys
-
+from PIL import Image
 
 __dir__ = pathlib.Path(os.path.abspath(__file__))
 sys.path.append(str(__dir__))
@@ -23,9 +23,9 @@ from app import global_var#, oss_init
 
 # from .celery_app import celery_app
 from app.worker.celery_app import celery_app
-from app.server_utils import tint_line_side, QR_reser,SplitLayer
+from app.server_utils import tint_line_side, QR_reser,SplitLayer,line_length_raw
 
-
+SplitLayer_ = SplitLayer(model_path=r'D:\projects\RFID\OCR\seg-server\cj_loc\shelf_best.pt')
 ############## 保存图像目录 begin ##############
 save_dir = r'./results_mask'
 if not os.path.exists(save_dir):
@@ -65,7 +65,7 @@ def main_process(paramsFromRobot):
         
         if cut_height != cv_image_raw.shape[0]:
             cv_image_raw[cut_height:img_height, 0:img_width] = (0, 0, 0)
-
+        # step1 =========>:  识别二维码识别， 根据二维码结果，进行涂色处理（屏蔽到无用的信息）
         results = QR_reser.comprehensive_rec(cv_image_raw)
         if len(results) != 0:
             # 利用二维码，将无效区域涂色 的相关设置
@@ -119,24 +119,46 @@ def main_process(paramsFromRobot):
                         cv_image_raw = tint_line_side(cv_image_raw, top_left, bottom_left, color_bgr=fill_color, alpha=alpha,side="left")
 
 
-        
+        else:
+            # 如果没有扫到二维码，则进行图像分割，判断是上架还是下架
+            pil_img = Image.fromarray(cv2.cvtColor(cv_image_raw, cv2.COLOR_BGR2RGB))
+            line_l = SplitLayer_.predict(pil_img=pil_img)
+            if line_l is not None:
+                line_num = len(line_l)
+                if line_num == 1 :
+                    pt0, pt1 = line_l[0][0], line_l[0][1]
+                    if pt0[0] > pt1[0]:  # 比较2点的x坐标，确保pt0为左点， pt1为右点
+                         pt0, pt1 = pt1, pt0
+                    cv_image_raw = tint_line_side(cv_image_raw, pt0, pt1, color_bgr=(0,0,255), alpha=0.9,side="below")
+                elif line_num == 2:
+                    pt0,  pt1 = line_l[0][0], line_l[0][1]
+                    pt0_1, pt1_1 = line_l[1][0], line_l[1][1]
+                    line1 = line_length_raw(pt0, pt1)
+                    line2 = line_length_raw(pt0_1, pt1_1)
+                    if line1 >= line2:
+                        pt0, pt1 = pt0, pt1
+                        
+                        
+                    else:
+                        pt0, pt1 = pt0_1, pt1_1
+                    if pt0[0] > pt1[0]:  # 比较2点的x坐标，确保pt0为左点， pt1为右点
+                         pt0, pt1 = pt1, pt0
+                    cv_image_raw = tint_line_side(cv_image_raw, pt0, pt1, color_bgr=(0,0,255), alpha=0.9,side="below")
+
+            
+            
+            
+            
+            
+            
+            
         # ------------- 天花板摄像头方案的代码 --------------- end
         cv_image = cv_image_raw
         img_l.append(cv_image)
         cv2.imwrite(os.path.join(save_dir, img_name), cv_image)
+        # step2 =========>: 进行条码识别:
         decode_result.append(parallel_decode(cv_image)) # [[BarcodeText, origin_dot_x, origin_dot_y],...  ]
-    ################################# 在没有二维码的视角中，通过算法将上下2层条形码区分，挑选出来 ######################################### 
-   
-    for index, this_img_res in enumerate(decode_result):
-        corrd = []
-        for res in this_img_res:
-            corrd.append(res[1:])
-    
-        layers = SplitLayer.split_layers(np.array(corrd))
-        img = SplitLayer.show(img_l[index], layers)
-        cv2.imwrite(os.path.join(save_dir, name_l[index]), img)
 
-    #################################################################################################################################
     final_result = assemble_result(decode_result)
     print(f"final_result: {final_result}")
 

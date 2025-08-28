@@ -9,8 +9,10 @@ import numpy as np
 from tabulate import tabulate
 import zxingcpp
 
-from sklearn.cluster import DBSCAN
-from sklearn.linear_model import LinearRegression
+# from sklearn.cluster import DBSCAN
+# from sklearn.linear_model import LinearRegression
+from ultralytics import YOLO
+from PIL import Image, ImageDraw
 
 from pyzbar.pyzbar import decode as pybar_decode
 logger = logging.getLogger("uvicorn")
@@ -1102,50 +1104,106 @@ class QR_reser:
         return results
 
 
+
+
+
 class SplitLayer:
+    def __init__(self, model_path="shelf_best.pt"):
+        self.model = YOLO(model_path).to('cpu')
+        self.model.eval()
+        
+    def read_pil_img(self,img_path):
+        cv_img = np.fromfile(img_path, dtype=np.uint8)
+        cv_img = cv2.imdecode(cv_img, cv2.IMREAD_COLOR)
+
+        rgb_image = cv2.cvtColor(cv_img, cv2.COLOR_BGR2RGB)
+        pil_img = Image.fromarray(rgb_image)
+        return pil_img
     
-    @staticmethod
-    def split_layers(coords, eps=None):
-        """
-        coords: (N,2) ndarray, 每行 [x,y] 左上角
-        返回值: list[ndarray]，每层一个数组
-        """
-        if len(coords) < 2:            # 只有 0 或 1 个点就按 1 层
-            return [coords]
+    def predict(self, detail_path=None, pil_img=None, isShow=False):
+        if pil_img is None:
+            pil_img = self.read_pil_img(detail_path)
+        draw = ImageDraw.Draw(pil_img)
 
-        y = coords[:, 1].reshape(-1, 1)
+        results = self.model.predict(pil_img)  # predict on an image
+        line_l, _ = self.analyze(results, draw)
+        if line_l is None:
+            print(f"{detail_path} has no boxes")
+            return line_l
+        if isShow:
+            self.show(pil_img)
+        return line_l
 
-        # 自适应 eps：相邻条码 y 差的 75% 分位数
-        if eps is None:
-            y_sorted = np.sort(y.ravel())         
-            gaps = y_sorted[1:] - y_sorted[:-1]
-            eps = np.percentile(gaps, 75) * 1.5  # 经验值
-            eps = max(eps, 120)                   # 150 过大 （所有点变成一个簇）
-                                                 # 80 过小  （变成了很多簇）
-                                                   # 100 过小
+    def analyze(self, results, draw):
+        if results[0].masks == None:
+            return None, draw
+        all_mask_polys = [i for i in results[0].masks.xy]  
+        line_l = []
+        for mask_poly in enumerate(all_mask_polys):
+            rect = cv2.minAreaRect(mask_poly[-1])    # ((cx,cy), (w,h), angle)
+            box  = cv2.boxPoints(rect)     # 4 个角点
+            box  = np.int0(box)
+            edges = [np.linalg.norm(box[i] - box[(i+1) % 4]) for i in range(4)]
+            longest_edge_idx = np.argmax(edges)
+            p1, p2 = box[longest_edge_idx].tolist(), box[(longest_edge_idx+1) % 4].tolist()
+            draw.line([tuple(p1), tuple(p2)], fill='red', width=3)
+            line = [tuple(p1), tuple(p2)]
+            line_l.append(line)
+        return line_l, draw
 
-        labels = DBSCAN(eps=eps, min_samples=2).fit_predict(y)
 
-        layers = []
-        for lb in sorted(set(labels)):
-            if lb == -1:              # 噪声直接跳过
-                continue
-            layers.append(coords[labels == lb])
-        # 按层中心 y 排序，让 layer[0] 永远是最上层
-        layers.sort(key=lambda arr: arr[:, 1].mean())
-        return layers
-    @staticmethod
-    def show(img, layers):
-        color = [(0, 255, 0), (0, 0, 255), (255, 0, 0), (255, 255, 0), (255, 0, 255), (0, 255, 255)]
-        for idx, layer_pts in enumerate(layers):
-            # 3.1 拟合直线
-            # X = layer_pts[:, 0].reshape(-1, 1)
-            # y_l = layer_pts[:, 1]
-            # reg = LinearRegression().fit(X, y_l)
-            # k, b = reg.coef_[0], reg.intercept_
+def line_length_raw(pt1, pt2):
+    dx = pt2[0] - pt1[0]
+    dy = pt2[1] - pt1[1]
+    return (dx ** 2 + dy ** 2) ** 0.5
 
-            # 3.2 画直线（延伸到整幅图宽，可自行改）
-            # x_line = np.array([layer_pts[:, 0].min() - 50, layer_pts[:, 0].max() + 50])
-            for point1, point2 in zip(layer_pts[:-1], layer_pts[1:]):
-                cv2.line(img, (int(point1[0]), int(point1[1])), (int(point2[0]), int(point2[1])), color[idx], 2)
-        return img   
+
+
+
+# class SplitLayer:
+    
+#     @staticmethod
+#     def split_layers(coords, eps=None):
+#         """
+#         coords: (N,2) ndarray, 每行 [x,y] 左上角
+#         返回值: list[ndarray]，每层一个数组
+#         """
+#         if len(coords) < 2:            # 只有 0 或 1 个点就按 1 层
+#             return [coords]
+
+#         y = coords[:, 1].reshape(-1, 1)
+
+#         # 自适应 eps：相邻条码 y 差的 75% 分位数
+#         if eps is None:
+#             y_sorted = np.sort(y.ravel())         
+#             gaps = y_sorted[1:] - y_sorted[:-1]
+#             eps = np.percentile(gaps, 75) * 1.5  # 经验值
+#             eps = max(eps, 120)                   # 150 过大 （所有点变成一个簇）
+#                                                  # 80 过小  （变成了很多簇）
+#                                                    # 100 过小
+
+#         labels = DBSCAN(eps=eps, min_samples=2).fit_predict(y)
+
+#         layers = []
+#         for lb in sorted(set(labels)):
+#             if lb == -1:              # 噪声直接跳过
+#                 continue
+#             layers.append(coords[labels == lb])
+#         # 按层中心 y 排序，让 layer[0] 永远是最上层
+#         layers.sort(key=lambda arr: arr[:, 1].mean())
+#         return layers
+#     @staticmethod
+#     def show(img, layers):
+#         color = [(0, 255, 0), (0, 0, 255), (255, 0, 0), (255, 255, 0), (255, 0, 255), (0, 255, 255)]
+#         for idx, layer_pts in enumerate(layers):
+#             # 3.1 拟合直线
+#             # X = layer_pts[:, 0].reshape(-1, 1)
+#             # y_l = layer_pts[:, 1]
+#             # reg = LinearRegression().fit(X, y_l)
+#             # k, b = reg.coef_[0], reg.intercept_
+
+#             # 3.2 画直线（延伸到整幅图宽，可自行改）
+#             # x_line = np.array([layer_pts[:, 0].min() - 50, layer_pts[:, 0].max() + 50])
+#             for point1, point2 in zip(layer_pts[:-1], layer_pts[1:]):
+#                 cv2.line(img, (int(point1[0]), int(point1[1])), (int(point2[0]), int(point2[1])), color[idx], 2)
+#         return img   

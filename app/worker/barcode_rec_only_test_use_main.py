@@ -3,6 +3,7 @@ import numpy as np
 import zxingcpp,math
 import requests
 import pathlib
+from PIL import Image
 from pyzbar.pyzbar import decode as pybar_decode
 ####################
 __dir__ = pathlib.Path(os.path.abspath(__file__))
@@ -14,85 +15,13 @@ sys.path.append(str(__dir__.parent.parent.parent))
 
 from app import global_var
 from celery_worker import parallel_decode
-from app.server_utils import tint_line_side
+# from app.server_utils import tint_line_side
+from app.server_utils import tint_line_side, QR_reser,SplitLayer,line_length_raw
+SplitLayer_ = SplitLayer(model_path=r'D:\projects\RFID\OCR\seg-server\cj_loc\shelf_best.pt')
 
 
-class QR_reser:
-    @staticmethod
-    def order_points(pts):
-        """
-        将 4 个点按 左上、右上、右下、左下 排序
-        pts: list of (x, y)
-        return: np.array shape=(4,2)
-        """
-        pts = np.array(pts, dtype="float32")
-        # 按 y 升序，前两个是上边，后两个是下边
-        pts = pts[np.argsort(pts[:, 1])]
-        top2 = pts[:2]
-        bottom2 = pts[2:]
-        # 上边两个点按 x 升序：左上、右上
-        top2 = top2[np.argsort(top2[:, 0])]
-        # 下边两个点按 x 降序：右下、左下
-        bottom2 = bottom2[np.argsort(bottom2[:, 0])[::-1]]
-        return np.array([top2[0], top2[1], bottom2[0], bottom2[1]])
-    @staticmethod
-    def zxingcpp_rec(cv_img):
-        to_scan_qrcode = cv2.cvtColor(cv_img, cv2.COLOR_BGR2GRAY)
-        to_scan_qrcode = cv2.adaptiveThreshold(
-            to_scan_qrcode,
-            255,
-            cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
-            cv2.THRESH_BINARY,
-            99,
-            2,
-        )
-        decoderesults = zxingcpp.read_barcodes(
-            to_scan_qrcode,
-            formats=zxingcpp.BarcodeFormat.QRCode,
-            try_rotate=True,
-            # try_invert=True,
-            text_mode=zxingcpp.TextMode.Plain,
-        )
-        result = []
-        for DecodeResult in decoderesults:
-            top_left = DecodeResult.position.top_left.x, DecodeResult.position.top_left.y
-            top_right = DecodeResult.position.top_right.x, DecodeResult.position.top_right.y 
-            
-            bottom_left = DecodeResult.position.bottom_left.x, DecodeResult.position.bottom_left.y
-            bottom_right = DecodeResult.position.bottom_right.x, DecodeResult.position.bottom_right.y
-            text = DecodeResult.text
-            rec_con = {}
-            rec_con['pos'] = [top_left,top_right,bottom_right,bottom_left] 
-            rec_con['text'] = text
-            result.append(rec_con)
-        return result
-    
-    
-    
-    
-    @staticmethod
-    def zbar_rec(cv_img):
-        detections =  [obj for obj in pybar_decode(cv_img) if obj.type == 'QRCODE']
-        result = []
-        for detection in detections:
-            text = detection.data.decode('utf-8')
-            if text is None:
-                continue
-            polygon = detection.polygon
-            points = [(p.x, p.y) for p in polygon]
-            tl, tr, br, bl = QR_reser.order_points(points)   
-            rec_con = {}
-            rec_con['pos'] = [tl, tr, br, bl] 
-            rec_con['text'] = text
-            result.append(rec_con)
-        return result
-    @staticmethod      
-    def comprehensive_rec(cv_img):
-        results = QR_reser.zxingcpp_rec(cv_img)
-        if len(results)==0:
-            results = QR_reser.zbar_rec(cv_img)
-        return results
-
+fill_color = (0,0,255) # 颜色
+alpha = 0.35 # 0.35  # 透明程度
 
 
 def main_process():
@@ -113,15 +42,19 @@ def main_process():
     os.makedirs(result_dir)
     
     for i in os.listdir(test_img_dir):
-        print(f"-----------------------------------------------------------i:{i}")
+        # if i !="FL0102002-06-10.jpg.jpg":
+        #     continue
+            # print('here!')
+        # print(f"-----------------------------------------------------------i:{i}")
         im_no = i.split("-")[-1].replace(".jpg.jpg", "")  # 该层的照片的序号
 
         shelfcode = i.split("-")[0] +"-" + i.split("-")[1] 
+        layer_no = i.split("-")[1] 
         print(f"----------------shelfcode:{shelfcode}")
 
         img_path = os.path.join(test_img_dir, i)
         cv_image_raw = cv2.imread(img_path)
-        
+        cv_image_raw_copy = cv_image_raw.copy()
         
         cut_height = global_var.globalVar.getCutHeight(layer)
         
@@ -135,12 +68,12 @@ def main_process():
 
         results = QR_reser.comprehensive_rec(cv_image_raw)
         
-        if len(results) != 0:
+        if len(results) != 0 :
             # 利用二维码，将无效区域涂色 的相关设置
             # fill_color = (255,255,255) # 颜色
             # alpha = 1 # 0.35  # 透明程度
-            fill_color = (0,0,255) # 颜色
-            alpha = 0.35 # 0.35  # 透明程度
+            # fill_color = (0,0,255) # 颜色
+            # alpha = 0.35 # 0.35  # 透明程度
             for result in results:
                 top_left,top_right,bottom_right, bottom_left = result["pos"]
                 
@@ -195,14 +128,82 @@ def main_process():
                         cv_image_raw = tint_line_side(cv_image_raw, (bottom_left[0],bottom_left[1]+qr_height), (bottom_right[0],bottom_right[1]+qr_height), color_bgr=fill_color, alpha=alpha)
                     else:
                         cv_image_raw = tint_line_side(cv_image_raw, top_left, bottom_left, color_bgr=fill_color, alpha=alpha,side="left")
+        # else:
+        if len(results) == 0 or layer_no in ['04','05','06']:  # 05,06层的二维码不易扫到:
+            # 如果没有扫到二维码，则进行图像分割，判断是上架还是下架
+            pil_img = Image.fromarray(cv2.cvtColor(cv_image_raw_copy, cv2.COLOR_BGR2RGB))
+            line_l = SplitLayer_.predict(pil_img=pil_img)
+            
 
-                print(f"qrcode_left_x:{qrcode_left_x},relu:{cv_image_raw.shape[1] / 2}")
-                window_name = 'Image Window'  
-                cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)  # 使用NORMAL标志允许调整窗口大小  
-                cv2.resizeWindow(window_name, 2000, 1080)  # 设置窗口的初始宽度和高度 
-                cv2.imshow(window_name, cv_image_raw)
-                cv2.waitKey(0)
-                cv2.destroyAllWindows()
+            if line_l is not None:
+                for line in line_l:
+                    cv2.line(cv_image_raw, tuple(map(int,line[0])), tuple(map(int,line[1])), (0, 255, 0), 3)
+                line_num = len(line_l)
+                if line_num == 1 :
+                    pt0, pt1 = line_l[0][0], line_l[0][1]
+                    if pt0[0] > pt1[0]:  # 比较2点的x坐标，确保pt0为左点， pt1为右点
+                         pt0, pt1 = pt1, pt0
+                    cv_image_raw = tint_line_side(cv_image_raw, pt0, pt1, color_bgr=fill_color, alpha=alpha,side="below")
+                elif line_num == 2:
+                    pt0,  pt1 = line_l[0][0], line_l[0][1]
+                    pt0_1, pt1_1 = line_l[1][0], line_l[1][1]
+                    line1 = line_length_raw(pt0, pt1)
+                    line2 = line_length_raw(pt0_1, pt1_1)
+                    if abs(line1 - line2) < max(line1, line2) * 0.5: # 2直线差不多长
+                        pt0,  pt1 = line_l[0][0], line_l[0][1]
+                        pt0_1, pt1_1 = line_l[1][0], line_l[1][1]
+                        
+                        point0_y_center = (pt0[1] + pt1[1]) / 2 
+                        point1_y_center = (pt0_1[1] + pt1_1[1]) / 2
+                        if point0_y_center > point1_y_center:  # 比较2点的y坐标，确保pt0为上点， pt1为下点
+                            pt0, pt0_1 = pt0_1, pt0
+                            pt1, pt1_1 = pt1_1, pt1
+                            
+                            
+                        if pt0[0] > pt1[0]:  # 比较2点的x坐标，确保pt0为左点， pt1为右点
+                            pt0, pt1 = pt1, pt0
+                        cv_image_raw = tint_line_side(cv_image_raw, pt0, pt1, color_bgr=fill_color, alpha=alpha,side="above")
+                        if pt0_1[0] > pt1_1[0]:
+                            pt0_1, pt1_1 = pt1_1, pt0_1
+                        cv_image_raw = tint_line_side(cv_image_raw, pt0_1, pt1_1, color_bgr=fill_color, alpha=alpha,side="below")
+                    
+                    else:  
+                        if line1 >= line2:
+                            pt0, pt1 = pt0, pt1                
+                        else:
+                            pt0, pt1 = pt0_1, pt1_1
+                        if pt0[0] > pt1[0]:  # 比较2点的x坐标，确保pt0为左点， pt1为右点
+                            pt0, pt1 = pt1, pt0
+                        cv_image_raw = tint_line_side(cv_image_raw, pt0, pt1, color_bgr=fill_color, alpha=alpha,side="below")
+                elif line_num == 3:
+                    if layer_no in ["04","05","06"]:                        
+                        line_l =sorted(line_l, key=lambda x: line_length_raw(x[0], x[1]))[1:]
+                        pt0,  pt1 = line_l[0][0], line_l[0][1]
+                        pt0_1, pt1_1 = line_l[1][0], line_l[1][1]
+                        
+                        point0_y_center = (pt0[1] + pt1[1]) / 2 
+                        point1_y_center = (pt0_1[1] + pt1_1[1]) / 2
+                        if point0_y_center > point1_y_center:  # 比较2点的y坐标，确保pt0为上点， pt1为下点
+                            pt0, pt0_1 = pt0_1, pt0
+                            pt1, pt1_1 = pt1_1, pt1
+                            
+                            
+                        if pt0[0] > pt1[0]:  # 比较2点的x坐标，确保pt0为左点， pt1为右点
+                            pt0, pt1 = pt1, pt0
+                        cv_image_raw = tint_line_side(cv_image_raw, pt0, pt1, color_bgr=fill_color, alpha=alpha,side="above")
+                        if pt0_1[0] > pt1_1[0]:
+                            pt0_1, pt1_1 = pt1_1, pt0_1
+                        cv_image_raw = tint_line_side(cv_image_raw, pt0_1, pt1_1, color_bgr=fill_color, alpha=alpha,side="below")
+            
+            
+            
+                # print(f"qrcode_left_x:{qrcode_left_x},relu:{cv_image_raw.shape[1] / 2}")
+                # window_name = 'Image Window'  
+                # cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)  # 使用NORMAL标志允许调整窗口大小  
+                # cv2.resizeWindow(window_name, 2000, 1080)  # 设置窗口的初始宽度和高度 
+                # cv2.imshow(window_name, cv_image_raw)
+                # cv2.waitKey(0)
+                # cv2.destroyAllWindows()
         save_img = os.path.join(result_dir, i)  
         cv2.imwrite(save_img, cv_image_raw)     
 
