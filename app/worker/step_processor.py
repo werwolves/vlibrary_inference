@@ -18,7 +18,7 @@ print(f"sys.path: {sys.path}")
 # from app import oss_init
 from app import global_var, oss_init, server_utils
 from app.model_init import models
-from app.pojo.params_from_robot import ParamsFromRobot
+from app.pojo.params_from_robot import ParamsFromRobot,ParamsFromVideostream
 
 # from app.tools import common
 
@@ -43,6 +43,42 @@ def pre_process_taskinfo(
             cv_image = oss_init.oss.get_picture_from_oss(pictureVO.url)
             cv_image_list.append(cv_image)
     return uniqueId, shelfCode, layer, cv_image_list
+
+
+def pre_vs_process_taskinfo(
+    paramsFromRobotvs: ParamsFromVideostream,
+    isMock: bool = False,
+) -> tuple[str, str, int, list[np.ndarray]]:
+    """ 视频流的任务信息预处理 """
+
+    uniqueId = paramsFromRobotvs.uniqueId
+    shelfCode = paramsFromRobotvs.shelfCode
+    layer = paramsFromRobotvs.layer
+    cv_image_list = []
+    pictureVOs = sorted(paramsFromRobotvs.pictureVOs, key=lambda x: x.order)
+    return_img_dict = {}
+    if isMock:
+        for index, pictureVO in enumerate(pictureVOs):
+            cv_image = cv2.imread(pictureVO.url)
+            # cv_image_list.append(cv_image)
+            im_h, im_w= cv_image.shape[:2]
+            if im_h > im_w:
+                cv_image = cv2.rotate(cv_image, cv2.ROTATE_90_COUNTERCLOCKWISE) # 默认图像正向放置，逆时针旋转90°
+
+            return_img_dict[str(index)] = cv_image
+
+    else:
+        for index, pictureVO in enumerate(pictureVOs):
+            cv_image = oss_init.oss.get_picture_from_oss(pictureVO.url)
+            # cv_image_list.append(cv_image)
+            im_h, im_w= cv_image.shape[:2]
+            if im_h > im_w:
+                cv_image = cv2.rotate(cv_image, cv2.ROTATE_90_COUNTERCLOCKWISE) # 默认图像正向放置，逆时针旋转90°
+            return_img_dict[str(index)] = cv_image
+
+            
+    return uniqueId, shelfCode, layer, return_img_dict
+
 
 def rotate_image(image:np.ndarray, angle:int) -> np.ndarray:
     if angle == 0:

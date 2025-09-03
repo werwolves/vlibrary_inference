@@ -10,7 +10,7 @@ import zxingcpp
 from app import global_var
 import cv2
 from fastapi import APIRouter, Form, UploadFile, BackgroundTasks
-from app.pojo.params_from_robot import ParamsFromRobot
+from app.pojo.params_from_robot import ParamsFromRobot, ParamsFromVideostream
 from app.server_utils import base64_to_image
 from app.model_init import models
 from app import oss_init
@@ -71,6 +71,30 @@ async def infer_from_file(paramsFromRobot: ParamsFromRobot, background_tasks: Ba
         # "result": final_result,
         # "cost_time": total_time
     }
+
+@router.post("/infer_from_img_cuts")
+async def infer_from_file(paramsFromRobotvs: ParamsFromVideostream, background_tasks: BackgroundTasks):
+    # res = asyncio.create_task(main_process(paramsFromRobot))
+    # loop.run_in_executor(threadPoolExecutor, main_process, paramsFromRobot)
+    # background_tasks.add_task(main_process, paramsFromRobot)
+    task_name = "app.worker.celery_worker.main_process_ocr_vstream"
+    task = celery_app.send_task(task_name, args=[paramsFromRobotvs])
+    logger.info(task)
+    return {
+        "code": 200,
+        "message": "successq",
+        "params": paramsFromRobotvs,
+        # "result": final_result,
+        # "cost_time": total_time
+    }
+
+
+
+
+
+
+
+
 
 @router.post("/infer_from_file_ocr")
 async def infer_from_file_ocr(paramsFromRobot: ParamsFromRobot):

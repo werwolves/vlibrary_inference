@@ -19,12 +19,52 @@ from app.worker.step_processor import (
     pair_bookinfo,
     pre_process_cv_image,
     pre_process_taskinfo,
+    pre_vs_process_taskinfo,
     send_result_to_baseline,
     shelf_loc_infer,
     unique_area_calculate,
 )
 
 logger = logging.getLogger("uvicorn")
+
+
+def interface_ocr_vs(ParamsFromVideostream, isMock=False):
+    """ 改造适合视频流的方案 """
+    # TODO:  需要继续改造中......
+    isShow = False
+    taskid, shelfCode, layer, crop_book_spine_boxes_dict = pre_vs_process_taskinfo(
+        ParamsFromVideostream, isMock
+    )
+    uuid_list = []
+    ocr_spine_boxes_dict = ocr_spine_infer(
+        crop_book_spine_boxes_dict,
+        shelfCode,
+        layer,
+        False,
+        taskid,
+    )
+    # for key, value in ocr_spine_boxes_dict.items():
+    most_similar_bookname_dict, most_similar_callno_dict = pair_bookinfo(
+        ocr_spine_boxes_dict, shelfCode, layer, isShow, taskid
+    )
+    for key, value in most_similar_callno_dict.items():
+        uuid_ready_list = get_uuid(value)
+        for uuid in uuid_ready_list:
+            if uuid in uuid_list and len(uuid_ready_list) > 1:
+                continue
+            else:
+                uuid_list.append(uuid)
+                break
+    logger.info(f"uuid_list:{uuid_list}")
+    resp = send_result_to_baseline(shelfCode, layer, uuid_list, taskid)
+    return uuid_list
+
+
+
+
+
+
+
 
 
 def interface_ocr(paramsFromRobot, isMock=False):

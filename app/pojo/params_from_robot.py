@@ -18,3 +18,17 @@ class DecodeResultVO(BaseModel):
     layer: int
     bookUids: List[str]
 
+
+
+# 新增的视频流相关的 -- 
+class PictureVOFromRobot_stream(BaseModel):
+    order: int
+    url: str
+
+class ParamsFromVideostream(BaseModel):
+    pictureVOs: list[PictureVOFromRobot_stream]
+    shelfCode: str
+    layer: int
+    uniqueId: str
+    
+    
