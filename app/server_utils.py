@@ -11,7 +11,8 @@ import zxingcpp
 
 # from sklearn.cluster import DBSCAN
 # from sklearn.linear_model import LinearRegression
-from ultralytics import YOLO
+# from ultralytics import YOLO
+from app.models_local.yolo_seg_ort import YOLOSeg
 from PIL import Image, ImageDraw
 
 from pyzbar.pyzbar import decode as pybar_decode
@@ -1103,53 +1104,106 @@ class QR_reser:
             results = QR_reser.zbar_rec(cv_img)
         return results
 
-
-
-
-
 class SplitLayer:
     def __init__(self, model_path="shelf_best.pt"):
-        self.model = YOLO(model_path).to('cpu')
-        self.model.eval()
+        try:
+            self.model = YOLOSeg(model_path,
+                                classes=['shelf'],
+                                conf=0.25,
+                                iou=0.7,
+                                imgsz=640,
+                                )
+        except Exception as e:
+            print(f"加载模型时发生错误：{e}")
+            print("请确保您有一个有效的模型文件路径，例如 'shelf_best.pt'")
+            return 
         
-    def read_pil_img(self,img_path):
-        cv_img = np.fromfile(img_path, dtype=np.uint8)
-        cv_img = cv2.imdecode(cv_img, cv2.IMREAD_COLOR)
-
-        rgb_image = cv2.cvtColor(cv_img, cv2.COLOR_BGR2RGB)
-        pil_img = Image.fromarray(rgb_image)
-        return pil_img
-    
-    def predict(self, detail_path=None, pil_img=None, isShow=False):
-        if pil_img is None:
-            pil_img = self.read_pil_img(detail_path)
-        draw = ImageDraw.Draw(pil_img)
-
-        results = self.model.predict(pil_img)  # predict on an image
-        line_l, _ = self.analyze(results, draw)
-        if line_l is None:
-            print(f"{detail_path} has no boxes")
-            return line_l
-        if isShow:
-            self.show(pil_img)
-        return line_l
-
-    def analyze(self, results, draw):
-        if results[0].masks == None:
-            return None, draw
-        all_mask_polys = [i for i in results[0].masks.xy]  
+    def predict(self, img_path='', pil_img=None, is_show=False):
+        if pil_img is not None:
+            # image = pil_img
+            image = cv2.cvtColor(np.array(pil_img), cv2.COLOR_RGB2BGR)
+        else:
+            image = cv2.imread(img_path)
+        results = self.model(image)
         line_l = []
-        for mask_poly in enumerate(all_mask_polys):
-            rect = cv2.minAreaRect(mask_poly[-1])    # ((cx,cy), (w,h), angle)
-            box  = cv2.boxPoints(rect)     # 4 个角点
-            box  = np.int0(box)
-            edges = [np.linalg.norm(box[i] - box[(i+1) % 4]) for i in range(4)]
-            longest_edge_idx = np.argmax(edges)
-            p1, p2 = box[longest_edge_idx].tolist(), box[(longest_edge_idx+1) % 4].tolist()
-            draw.line([tuple(p1), tuple(p2)], fill='red', width=3)
-            line = [tuple(p1), tuple(p2)]
-            line_l.append(line)
-        return line_l, draw
+        try:
+            for result in results:
+                detect_zones = result.masks # [h,w]
+                for index in range(detect_zones.shape[0]):
+                    detect_zone = detect_zones[index].astype(np.uint8)
+
+                    contours, _ = cv2.findContours(detect_zone*255,
+                                        cv2.RETR_EXTERNAL,
+                                        cv2.CHAIN_APPROX_SIMPLE)
+                    largest = max(contours, key=cv2.contourArea)
+                    rect = cv2.minAreaRect(largest)
+                    box  = cv2.boxPoints(rect)     # 4 个角点
+                    box  = np.int32(box)
+                    edges = [np.linalg.norm(box[i] - box[(i+1) % 4]) for i in range(4)]
+                    longest_edge_idx = np.argmax(edges)
+                    p1, p2 = box[longest_edge_idx].tolist(), box[(longest_edge_idx+1) % 4].tolist()
+                    # draw.line([tuple(p1), tuple(p2)], fill='red', width=3)
+                    line = [tuple(p1), tuple(p2)]
+                    line_l.append(line)  
+        except Exception as e:
+            print(f"处理图像时发生错误：{e}")
+        if is_show: self.show(image, line_l)
+        return line_l   
+    
+    def show(self, cv_img, line_l):
+        for line in line_l:
+            cv2.line(cv_img, line[0], line[1], (255, 0, 0), 3)
+        window_name ='Image Window'  
+        cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)  # 使用NORMAL标志允许调整窗口大小  
+        cv2.resizeWindow(window_name, 2000, 1080)  # 设置窗口的初始宽度和高度  
+        cv2.imshow(window_name,cv_img)
+        cv2.waitKey(0)
+        cv2.destroyAllWindows()
+
+
+# class SplitLayer:
+#     def __init__(self, model_path="shelf_best.pt"):
+#         self.model = YOLO(model_path).to('cpu')
+#         self.model.eval()
+        
+#     def read_pil_img(self,img_path):
+#         cv_img = np.fromfile(img_path, dtype=np.uint8)
+#         cv_img = cv2.imdecode(cv_img, cv2.IMREAD_COLOR)
+
+#         rgb_image = cv2.cvtColor(cv_img, cv2.COLOR_BGR2RGB)
+#         pil_img = Image.fromarray(rgb_image)
+#         return pil_img
+    
+#     def predict(self, detail_path=None, pil_img=None, isShow=False):
+#         if pil_img is None:
+#             pil_img = self.read_pil_img(detail_path)
+#         draw = ImageDraw.Draw(pil_img)
+
+#         results = self.model.predict(pil_img)  # predict on an image
+#         line_l, _ = self.analyze(results, draw)
+#         if line_l is None:
+#             print(f"{detail_path} has no boxes")
+#             return line_l
+#         if isShow:
+#             self.show(pil_img)
+#         return line_l
+
+#     def analyze(self, results, draw):
+#         if results[0].masks == None:
+#             return None, draw
+#         all_mask_polys = [i for i in results[0].masks.xy]  
+#         line_l = []
+#         for mask_poly in enumerate(all_mask_polys):
+#             rect = cv2.minAreaRect(mask_poly[-1])    # ((cx,cy), (w,h), angle)
+#             box  = cv2.boxPoints(rect)     # 4 个角点
+#             box  = np.int0(box)
+#             edges = [np.linalg.norm(box[i] - box[(i+1) % 4]) for i in range(4)]
+#             longest_edge_idx = np.argmax(edges)
+#             p1, p2 = box[longest_edge_idx].tolist(), box[(longest_edge_idx+1) % 4].tolist()
+#             draw.line([tuple(p1), tuple(p2)], fill='red', width=3)
+#             line = [tuple(p1), tuple(p2)]
+#             line_l.append(line)
+#         return line_l, draw
 
 
 def line_length_raw(pt1, pt2):

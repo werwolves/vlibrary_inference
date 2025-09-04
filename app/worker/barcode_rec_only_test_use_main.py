@@ -17,7 +17,7 @@ from app import global_var
 from celery_worker import parallel_decode
 # from app.server_utils import tint_line_side
 from app.server_utils import tint_line_side, QR_reser,SplitLayer,line_length_raw
-SplitLayer_ = SplitLayer(model_path=r'D:\projects\RFID\OCR\seg-server\cj_loc\shelf_best.pt')
+SplitLayer_ = SplitLayer(model_path=r'D:\projects\RFID\OCR\seg-server\yolo-seg-ort\test\shelf_best.onnx')
 
 
 fill_color = (0,0,255) # 颜色
@@ -34,7 +34,7 @@ def main_process():
     # test_img_dir = r"E:\RFID\projects\songtao_jiaojie\sigmodel_test\downloaded_images_bohai_keji\20250815\test_imgs\1"
     # test_img_dir = r"E:\RFID\projects\songtao_jiaojie\sigmodel_test\downloaded_images_bohai_keji\test"
     
-    result_dir = r'result_merge/'
+    result_dir = r'result_merge_onnx_yolo/'
 
     if os.path.exists(result_dir):
         import shutil

@@ -4,6 +4,5 @@ __pycache__
 images
 app/test_pic_res/
 test/*
-
 result*/*
 
