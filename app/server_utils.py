@@ -1105,7 +1105,7 @@ class QR_reser:
         return results
     
     @staticmethod
-    def mask_useless_zone(results,shelfcode,cv_image_raw,layer_no, SplitLayer_,fill_color=(0,0,255),alpha=0.35):
+    def mask_useless_zone(results,shelfcode,cv_image_raw,layer_no, SplitLayer_,fill_color=(0,0,255),alpha=0.35,yolo_draw_line=True):
         cv_image_raw_copy = cv_image_raw.copy()
         if len(results) != 0 :
             # 利用二维码，将无效区域涂色 的相关设置
@@ -1176,8 +1176,9 @@ class QR_reser:
             
 
             if line_l is not None:
-                for line in line_l:
-                    cv2.line(cv_image_raw, tuple(map(int,line[0])), tuple(map(int,line[1])), (0, 255, 0), 3)
+                if yolo_draw_line:
+                    for line in line_l:
+                        cv2.line(cv_image_raw, tuple(map(int,line[0])), tuple(map(int,line[1])), (0, 255, 0), 3)
                 line_num = len(line_l)
                 if line_num == 1 :
                     pt0, pt1 = line_l[0][0], line_l[0][1]

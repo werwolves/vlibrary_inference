@@ -66,7 +66,7 @@ def main_process():
      
 
         results = QR_reser.comprehensive_rec(cv_image_raw)   
-        cv_image_raw = QR_reser.mask_useless_zone(results,shelfcode,cv_image_raw,layer_no, SplitLayer_)
+        cv_image_raw = QR_reser.mask_useless_zone(results,shelfcode,cv_image_raw,layer_no, SplitLayer_,yolo_draw_line=False)
         
 
             
