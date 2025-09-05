@@ -19,6 +19,10 @@ class GlobalVar:  # 全局变量类
         
         self.img_width = global_var_dict["robot_pic"]["width"]
         self.img_height = global_var_dict["robot_pic"]["height"]
+        self.use_ceiling_camera = global_var_dict["ceiling_camera"]["use"]
+        self.ceiling_camera_model_path = global_var_dict["ceiling_camera"]["model_path"]
+
+
         
         self.rotationAngleRange = global_var_dict["robot_pic"]["rotationAngleRange"]
         self.level_1_cut = global_var_dict["robot_pic"]["level_1_cut"]
@@ -155,6 +159,12 @@ class GlobalVar:  # 全局变量类
         elif layer == 7:
             return self.level_7_cut
         
+    # def get_is_robot(self):
+    #     return self.is_robot
+    def get_use_ceiling_camera(self):
+        return self.use_ceiling_camera
+    def get_ceiling_camera_model_path(self):
+        return self.ceiling_camera_model_path
 
 
     def get_img_size(self):
