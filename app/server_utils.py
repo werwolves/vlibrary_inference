@@ -11,7 +11,7 @@ import zxingcpp
 
 # from sklearn.cluster import DBSCAN
 # from sklearn.linear_model import LinearRegression
-from ultralytics import YOLO
+# from ultralytics import YOLO
 from PIL import Image, ImageDraw
 
 from pyzbar.pyzbar import decode as pybar_decode
