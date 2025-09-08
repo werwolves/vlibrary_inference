@@ -33,13 +33,14 @@ def main_process():
     test_img_dir = r"E:\RFID\projects\songtao_jiaojie\sigmodel_test\downloaded_images_bohai_keji\20250815\9"
     # test_img_dir = r"E:\RFID\projects\songtao_jiaojie\sigmodel_test\downloaded_images_bohai_keji\20250815\test_imgs\1"
     # test_img_dir = r"E:\RFID\projects\songtao_jiaojie\sigmodel_test\downloaded_images_bohai_keji\test"
+    test_img_dir = r"E:\RFID\projects\songtao_jiaojie\sigmodel_test\downloaded_images_bohai_keji\20250815\9_folded\FL0101003\02"
     
-    result_dir = r'result_merge_onnx_yolo/'
+    result_dir = r'result_merge_onnx_yolo_20250908_FL0101003'
 
-    if os.path.exists(result_dir):
-        import shutil
-        shutil.rmtree(result_dir)
-    os.makedirs(result_dir)
+    # if os.path.exists(result_dir):
+    #     import shutil
+    #     shutil.rmtree(result_dir)
+    # os.makedirs(result_dir)
     
     for i in os.listdir(test_img_dir):
         # if i !="FL0102002-06-10.jpg.jpg":
@@ -66,8 +67,8 @@ def main_process():
      
 
         results = QR_reser.comprehensive_rec(cv_image_raw)   
-        # cv_image_raw = QR_reser.mask_useless_zone(results,shelfcode,cv_image_raw,layer_no, SplitLayer_,yolo_draw_line=False)
-        cv_image_raw = QR_reser.mask_useless_zone(results,shelfcode,cv_image_raw,layer_no, SplitLayer_,yolo_draw_line=False,fill_color=(0,0,0),alpha=1)        
+        cv_image_raw = QR_reser.mask_useless_zone(results,shelfcode,cv_image_raw,layer_no, SplitLayer_,yolo_draw_line=False)
+        # cv_image_raw = QR_reser.mask_useless_zone(results,shelfcode,cv_image_raw,layer_no, SplitLayer_,yolo_draw_line=False,fill_color=(0,0,0),alpha=1)        
         
 
             
