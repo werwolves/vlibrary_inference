@@ -1172,27 +1172,47 @@ class QR_reser:
         if len(results) == 0 or layer_no in ['04','05','06']:  # 05,06层的二维码不易扫到:
             # 如果没有扫到二维码，则进行图像分割，判断是上架还是下架
             pil_img = Image.fromarray(cv2.cvtColor(cv_image_raw_copy, cv2.COLOR_BGR2RGB))
-            line_l = SplitLayer_.predict(pil_img=pil_img)
+            line_l, line_cls_l = SplitLayer_.predict(pil_img=pil_img)
             
+            line_l_shelf = [line for line,cls in zip(line_l,line_cls_l) if cls == 'shelf']
+            line_l_column = [line for line,cls in zip(line_l,line_cls_l) if cls == 'column']
+            if len(line_l_column) > 0:
+                cv_im_h, cv_im_w = cv_image_raw_copy.shape[:2]
+                for line in line_l_column:
+                    point0, point1 = line
+                    point0_x, point0_y = point0
+                    point1_x, point1_y = point1
+                    if point0_y > point1_y:  # 比较2点的x坐标，确保pt0为左点， pt1为右点
+                        point0, point1 = point1, point0
+                    if point0[0] > cv_im_w//2:
+                        cv_image_raw = tint_line_side(cv_image_raw, point0, point1, color_bgr=fill_color, alpha=alpha,side='right')
+                    else:
+                        cv_image_raw = tint_line_side(cv_image_raw, point0, point1, color_bgr=fill_color, alpha=alpha,side="left")
+                
+                    if yolo_draw_line:
+                        cv2.line(cv_image_raw, tuple(map(int,point0)), tuple(map(int,point1)), (0, 255, 0), 3)
+                
 
-            if line_l is not None:
+
+            if len(line_l_shelf) > 0:
                 if yolo_draw_line:
-                    for line in line_l:
-                        cv2.line(cv_image_raw, tuple(map(int,line[0])), tuple(map(int,line[1])), (0, 255, 0), 3)
-                line_num = len(line_l)
+                    for line in line_l_shelf:
+                         cv2.line(cv_image_raw, tuple(map(int,line[0])), tuple(map(int,line[1])), (0, 255, 0), 3)
+
+                line_num = len(line_l_shelf)
                 if line_num == 1 :  # -------------- > 只检测到一条线，就将该线的下方区域 涂色 ***
-                    pt0, pt1 = line_l[0][0], line_l[0][1]
+                    pt0, pt1 = line_l_shelf[0][0], line_l_shelf[0][1]
                     if pt0[0] > pt1[0]:  # 比较2点的x坐标，确保pt0为左点， pt1为右点
                          pt0, pt1 = pt1, pt0
                     cv_image_raw = tint_line_side(cv_image_raw, pt0, pt1, color_bgr=fill_color, alpha=alpha,side="below")
                 elif line_num == 2:
-                    pt0,  pt1 = line_l[0][0], line_l[0][1]
-                    pt0_1, pt1_1 = line_l[1][0], line_l[1][1]
+                    pt0,  pt1 = line_l_shelf[0][0], line_l_shelf[0][1]
+                    pt0_1, pt1_1 = line_l_shelf[1][0], line_l_shelf[1][1]
                     line1 = line_length_raw(pt0, pt1)
                     line2 = line_length_raw(pt0_1, pt1_1)
                     if abs(line1 - line2) < max(line1, line2) * 0.5: # -------------> 2直线差不多长 ， 就将2条线之外的区域涂色 ***
-                        pt0,  pt1 = line_l[0][0], line_l[0][1]
-                        pt0_1, pt1_1 = line_l[1][0], line_l[1][1]
+                        pt0,  pt1 = line_l_shelf[0][0], line_l_shelf[0][1]
+                        pt0_1, pt1_1 = line_l_shelf[1][0], line_l_shelf[1][1]
                         
                         point0_y_center = (pt0[1] + pt1[1]) / 2 
                         point1_y_center = (pt0_1[1] + pt1_1[1]) / 2
@@ -1218,9 +1238,9 @@ class QR_reser:
                         cv_image_raw = tint_line_side(cv_image_raw, pt0, pt1, color_bgr=fill_color, alpha=alpha,side="below")
                 elif line_num == 3:
                     if layer_no in ["04","05","06"]:     # -------------> 3条线，就去前2长度的线，将2条线之外的区域涂色 ***                   
-                        line_l =sorted(line_l, key=lambda x: line_length_raw(x[0], x[1]))[1:]
-                        pt0,  pt1 = line_l[0][0], line_l[0][1]
-                        pt0_1, pt1_1 = line_l[1][0], line_l[1][1]
+                        line_l_shelf =sorted(line_l_shelf, key=lambda x: line_length_raw(x[0], x[1]))[1:]
+                        pt0,  pt1 = line_l_shelf[0][0], line_l_shelf[0][1]
+                        pt0_1, pt1_1 = line_l_shelf[1][0], line_l_shelf[1][1]
                         
                         point0_y_center = (pt0[1] + pt1[1]) / 2 
                         point1_y_center = (pt0_1[1] + pt1_1[1]) / 2
@@ -1238,9 +1258,72 @@ class QR_reser:
         return cv_image_raw 
             
     
-    
-
 class SplitLayer:
+    def __init__(self, model_path="shelf_best.pt",classes=['shelf','column']):
+        try:
+            self.classes = classes
+            self.model = YOLOSeg(model_path,
+                                classes=classes,
+                                conf=0.25,
+                                iou=0.7,
+                                imgsz=640,
+                                )
+        except Exception as e:
+            print(f"加载模型时发生错误：{e}")
+            print("请确保您有一个有效的模型文件路径，例如 'shelf_best.pt'")
+            return 
+        
+    def predict(self, img_path='',pil_img=None, is_show=False):
+        if pil_img is not None:
+            image = cv2.cvtColor(np.array(pil_img), cv2.COLOR_RGB2BGR)
+        else:
+            image = cv2.imread(img_path)
+        results = self.model(image)
+        print(f"results: {results}")
+
+        line_l = []
+        line_cls = []
+        for result in results:
+            detect_zones = result.masks # [h,w]
+            # detect_classes = result.names
+            detect_class_id = result.boxes[:,-1] # # N, 6 (x1, y1, x2, y2, conf, cls_id)
+            for index in range(detect_zones.shape[0]):
+                detect_zone = detect_zones[index].astype(np.uint8)  # ======> 分割的区域
+                detect_class_name = self.classes[int(detect_class_id[index])]  # ====================> 分割的类别   
+                print(f"---类别--->：{detect_class_name}")
+                contours, _ = cv2.findContours(detect_zone*255,
+                                    cv2.RETR_EXTERNAL,
+                                    cv2.CHAIN_APPROX_SIMPLE)
+                largest = max(contours, key=cv2.contourArea)
+                rect = cv2.minAreaRect(largest)
+                box  = cv2.boxPoints(rect)     # 4 个角点
+                box  = np.int32(box)
+                edges = [np.linalg.norm(box[i] - box[(i+1) % 4]) for i in range(4)]
+                longest_edge_idx = np.argmax(edges)
+                p1, p2 = box[longest_edge_idx].tolist(), box[(longest_edge_idx+1) % 4].tolist()
+                # draw.line([tuple(p1), tuple(p2)], fill='red', width=3)
+                line = [tuple(p1), tuple(p2)]
+                line_l.append(line)  
+                line_cls.append(detect_class_name)
+        if is_show: self.show(image, line_l, line_cls)
+        return line_l, line_cls   
+    
+    def show(self, cv_img, line_l, line_cls):
+        for line, cls in zip(line_l,line_cls):
+            if cls == 'shelf':
+                cv2.line(cv_img, line[0], line[1], (0, 255, 0), 3)
+            elif cls == 'column':
+                cv2.line(cv_img, line[0], line[1], (0, 0, 255), 3)
+
+        window_name ='Image Window'  
+        cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)  # 使用NORMAL标志允许调整窗口大小  
+        cv2.resizeWindow(window_name, 2000, 1080)  # 设置窗口的初始宽度和高度  
+        cv2.imshow(window_name,cv_img)
+        cv2.waitKey(0)
+        cv2.destroyAllWindows()
+        
+
+class SplitLayer_old:
     def __init__(self, model_path="shelf_best.pt"):
         try:
             self.model = YOLOSeg(model_path,
