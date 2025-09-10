@@ -1180,7 +1180,7 @@ class QR_reser:
                     for line in line_l:
                         cv2.line(cv_image_raw, tuple(map(int,line[0])), tuple(map(int,line[1])), (0, 255, 0), 3)
                 line_num = len(line_l)
-                if line_num == 1 :
+                if line_num == 1 :  # -------------- > 只检测到一条线，就将该线的下方区域 涂色 ***
                     pt0, pt1 = line_l[0][0], line_l[0][1]
                     if pt0[0] > pt1[0]:  # 比较2点的x坐标，确保pt0为左点， pt1为右点
                          pt0, pt1 = pt1, pt0
@@ -1190,7 +1190,7 @@ class QR_reser:
                     pt0_1, pt1_1 = line_l[1][0], line_l[1][1]
                     line1 = line_length_raw(pt0, pt1)
                     line2 = line_length_raw(pt0_1, pt1_1)
-                    if abs(line1 - line2) < max(line1, line2) * 0.5: # 2直线差不多长
+                    if abs(line1 - line2) < max(line1, line2) * 0.5: # -------------> 2直线差不多长 ， 就将2条线之外的区域涂色 ***
                         pt0,  pt1 = line_l[0][0], line_l[0][1]
                         pt0_1, pt1_1 = line_l[1][0], line_l[1][1]
                         
@@ -1208,7 +1208,7 @@ class QR_reser:
                             pt0_1, pt1_1 = pt1_1, pt0_1
                         cv_image_raw = tint_line_side(cv_image_raw, pt0_1, pt1_1, color_bgr=fill_color, alpha=alpha,side="below")
                     
-                    else:  
+                    else:  # -------------------- > 2条线长度相差很大， 就将长线下面的区域 涂色 ***
                         if line1 >= line2:
                             pt0, pt1 = pt0, pt1                
                         else:
@@ -1217,7 +1217,7 @@ class QR_reser:
                             pt0, pt1 = pt1, pt0
                         cv_image_raw = tint_line_side(cv_image_raw, pt0, pt1, color_bgr=fill_color, alpha=alpha,side="below")
                 elif line_num == 3:
-                    if layer_no in ["04","05","06"]:                        
+                    if layer_no in ["04","05","06"]:     # -------------> 3条线，就去前2长度的线，将2条线之外的区域涂色 ***                   
                         line_l =sorted(line_l, key=lambda x: line_length_raw(x[0], x[1]))[1:]
                         pt0,  pt1 = line_l[0][0], line_l[0][1]
                         pt0_1, pt1_1 = line_l[1][0], line_l[1][1]
