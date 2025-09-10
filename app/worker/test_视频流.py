@@ -322,7 +322,8 @@ def test_all():
     
     
 
-    test_pic_path = r"E:\RFID\projects\songtao_jiaojie\sigmodel_test\downloaded_images-hefei-20250807-L6\20250905" # 测试视频流专用
+    # test_pic_path = r"E:\RFID\projects\songtao_jiaojie\sigmodel_test\downloaded_images-hefei-20250807-L6\20250905" # 测试视频流专用
+    test_pic_path = r"E:\RFID\projects\songtao_jiaojie\sigmodel_test\downloaded_images-hefei-20250807-L6\20250908"
     for shelfCode in sorted(os.listdir(test_pic_path)):
         # if shelfCode != "06010102003":
         #     continue
@@ -346,6 +347,8 @@ def test_all():
                 False,
                 taskid,
             )
+            logger.info("===========================================")
+            logger.info(f"ocr_spine_boxes_dict:{ocr_spine_boxes_dict}")
             # for key, value in ocr_spine_boxes_dict.items():
             most_similar_bookname_dict, most_similar_callno_dict = pair_bookinfo(
                 ocr_spine_boxes_dict, shelfCode, layer, isShow, taskid

@@ -972,6 +972,7 @@ def pair_bookinfo(
             f.write(f"书架编码: {shelfCode}\n")
             f.write(f"层数: {layer}\n")
             f.write(f"任务ID: {taskid}\n")
+            f.write(f"书脊数量: {len(ocr_spine_boxes_dict)}\n")
 
             for index, value in ocr_spine_boxes_dict.items():
                 f.write(f"===== 书脊 {index} =====\n")
