@@ -1169,7 +1169,7 @@ class QR_reser:
                     else:
                         cv_image_raw = tint_line_side(cv_image_raw, top_left, bottom_left, color_bgr=fill_color, alpha=alpha,side="left")
         # else:
-        if len(results) == 0 or layer_no in ['04','05','06']:  # 05,06层的二维码不易扫到:
+        if len(results) == 0 or layer_no in ['03','04','05','06']:  # 05,06层的二维码不易扫到:
             # 如果没有扫到二维码，则进行图像分割，判断是上架还是下架
             pil_img = Image.fromarray(cv2.cvtColor(cv_image_raw_copy, cv2.COLOR_BGR2RGB))
             line_l, line_cls_l = SplitLayer_.predict(pil_img=pil_img)
@@ -1237,7 +1237,7 @@ class QR_reser:
                             pt0, pt1 = pt1, pt0
                         cv_image_raw = tint_line_side(cv_image_raw, pt0, pt1, color_bgr=fill_color, alpha=alpha,side="below")
                 elif line_num == 3:
-                    if layer_no in ["04","05","06"]:     # -------------> 3条线，就去前2长度的线，将2条线之外的区域涂色 ***                   
+                    if layer_no in ["03","04","05","06"]:     # -------------> 3条线，就去前2长度的线，将2条线之外的区域涂色 ***                   
                         line_l_shelf =sorted(line_l_shelf, key=lambda x: line_length_raw(x[0], x[1]))[1:]
                         pt0,  pt1 = line_l_shelf[0][0], line_l_shelf[0][1]
                         pt0_1, pt1_1 = line_l_shelf[1][0], line_l_shelf[1][1]
