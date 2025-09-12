@@ -29,6 +29,6 @@ class ParamsFromVideostream(BaseModel):
     pictureVOs: list[PictureVOFromRobot_stream]
     shelfCode: str
     layer: int
-    uniqueId: str
+    uniqueId: int
     
     

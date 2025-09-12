@@ -73,7 +73,7 @@ async def infer_from_file(paramsFromRobot: ParamsFromRobot, background_tasks: Ba
     }
 
 @router.post("/infer_from_img_cuts")
-async def infer_from_file(paramsFromRobotvs: ParamsFromVideostream, background_tasks: BackgroundTasks):
+async def infer_from_img_cuts(paramsFromRobotvs: ParamsFromVideostream, background_tasks: BackgroundTasks):
     # res = asyncio.create_task(main_process(paramsFromRobot))
     # loop.run_in_executor(threadPoolExecutor, main_process, paramsFromRobot)
     # background_tasks.add_task(main_process, paramsFromRobot)

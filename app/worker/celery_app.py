@@ -28,6 +28,7 @@ if not server_utils.idDocker():  # if running example without docker
     celery_app.conf.task_routes = {
         "app.worker.celery_worker.main_process": "test-queue",
         "app.worker.celery_worker.main_process_ocr": "test-queue",
+        "app.worker.celery_worker.main_process_ocr_vstream": "test-queue"
     }
 else:  # running example with docker
     celery_app = Celery(
@@ -38,6 +39,7 @@ else:  # running example with docker
     celery_app.conf.task_routes = {
         "app.worker.celery_worker.main_process": "test-queue",
         "app.worker.celery_worker.main_process_ocr": "test-queue",
+        "app.worker.celery_worker.main_process_ocr_vstream": "test-queue"
     }
 celery_app.conf.update(task_track_started=True)
 

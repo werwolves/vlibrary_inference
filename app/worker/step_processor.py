@@ -1056,3 +1056,30 @@ def send_result_to_baseline(
     )
     logger.info(f"resp:{resp.text}")
     return resp.json()
+
+def send_result_to_baseline_vs(
+    shelfCode: str,
+    layer: int,
+    bookUids: list[str],
+    uniqueId: str,
+):
+
+    
+    json_body= [{
+        "shelfCode": shelfCode,
+        "layer": layer,
+        "bookUids": bookUids
+    }]
+    
+    task_id = uniqueId
+    
+    
+    resp = requests.post(
+        global_var.globalvar.get_baseline_url()
+        + global_var.globalvar.get_upload_result_url(),
+        params={'taskid': task_id},
+        json=json_body,
+        proxies={},
+    )
+    logger.info(f"resp:{resp.text}")
+    return resp.json()
