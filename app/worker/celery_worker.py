@@ -13,7 +13,16 @@ from app.worker.algorithm_ocr import interface_ocr,interface_ocr_vs
 
 # from .celery_app import celery_app
 from app.worker.celery_app import celery_app
-from app.server_utils import tint_line_side, QR_reser
+from app.server_utils import tint_line_side, QR_reser, SplitLayer
+
+
+is_ceiling_camera_collectdata = global_var.globalVar.get_use_ceiling_camera()
+if is_ceiling_camera_collectdata:
+    model_path = global_var.globalVar.get_ceiling_camera_model_path()
+    SplitLayer_ = SplitLayer(model_path=model_path)
+
+
+
 
 @celery_app.task(acks_late=True)
 def main_process_ocr(paramsFromRobot):
@@ -32,117 +41,70 @@ def main_process(paramsFromRobot):
     shelfCode = paramsFromRobot.shelfCode
     layer = paramsFromRobot.layer
     uniqueId = paramsFromRobot.uniqueId
+    global is_ceiling_camera_collectdata
     start_time = time.time()
     taskList = []
     decode_result = []
     for index, pictureVO in enumerate(paramsFromRobot.pictureVOs):
         cv_image_raw = oss_init.oss.get_picture_from_oss(pictureVO.url)
-        # cv_image_raw = cv2.rotate(cv_image_raw, cv2.ROTATE_90_COUNTERCLOCKWISE) # 适应机器人拍照为正向图像，无需再做旋转 2025-7-16
-        # cv_image_raw = cv2.rotate(cv_image_raw, cv2.ROTATE_90_CLOCKWISE)
-        # cv_image_raw = cv2.flip(cv_image_raw, -1)
         cut_height = global_var.globalVar.getCutHeight(layer)
         img_width, img_height = global_var.globalVar.get_img_size()
+        # -------------------新增天花板摄像头方案------------------------
         
-        
-        
+
+        # if is_ceiling_camera_collectdata:
+        img_name = os.path.basename(pictureVO.url)
+        shelfcode_only, layer_no, _ = img_name.split("-")
+        shelf_layer_code = shelfcode_only +"-" + layer_no
+        # -------------------------------------------------------------
         if cut_height != cv_image_raw.shape[0]:
             cv_image_raw[cut_height:img_height, 0:img_width] = (0, 0, 0)
             # cv_image_raw[cut_height:2160, 0:3840] = (0, 0, 0)  #  这是基于机器人拍照的图像大小为3840*2160
             # cv_image_raw[cut_height:1440, 0:2560] = (0, 0, 0) # 这是基于天花板 摄像头 拍照的图像大小为2560*1440
-        # ------------- 原代码 ------------
-        # to_scan_qrcode = cv2.cvtColor(cv_image_raw, cv2.COLOR_BGR2GRAY)
-        # to_scan_qrcode = cv2.adaptiveThreshold(
-        #     to_scan_qrcode,
-        #     255,
-        #     cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
-        #     cv2.THRESH_BINARY,
-        #     99,
-        #     2,
-        # )
-        # decoderesults = zxingcpp.read_barcodes(
-        #     to_scan_qrcode,
-        #     formats=zxingcpp.BarcodeFormat.QRCode,
-        #     try_rotate=True,
-        #     text_mode=zxingcpp.TextMode.Plain,
-        # )
-        
-        # if len(decoderesults) != 0:
-        #     for DecodeResult in decoderesults:
-        #         qrcode_x = DecodeResult.position.top_left.x
-        #         print(qrcode_x)
-        #         if qrcode_x < 0:
-        #             qrcode_x = 0
-        #         if qrcode_x >= cv_image_raw.shape[0] / 2:
-        #             cv_image_raw[0:img_height, qrcode_x:img_width] = (0, 0, 0)
-        #         else:
-        #             cv_image_raw[0:img_height, 0:qrcode_x] = (0, 0, 0)
+
         # ------------- 天花板摄像头方案的代码 --------------- begin
-        
-        # QR_reser = QR_RESER()
-        results = QR_reser.comprehensive_rec(cv_image_raw)
-        if len(results) != 0:
-            # 利用二维码，将无效区域涂色 的相关设置
-            fill_color = (255,255,255) # 颜色
-            alpha = 1 # 0.35  # 透明程度 1：完全不透明， 0：完全透明
-            for result in results:
-                top_left,top_right,bottom_right, bottom_left = result["pos"]
-                
-                text = result["text"]         
-                qr_height = int(np.linalg.norm(np.array(list(top_left)) - np.array(list(bottom_left))))
-                
-                # cv2.line(cv_image_raw, tuple(map(int,bottom_left)), tuple(map(int,bottom_right)), (255, 0, 255), 3)
-                # cv2.line(cv_image_raw, tuple(map(int,top_right)), tuple(map(int,bottom_right)), (255, 255, 0), 3)           
-                # center_x = int((top_left[0] + bottom_right[0]) / 2)
-                # center_y = int((top_left[1] + bottom_right[1]) / 2)
-                
-                
-                # print("=="*10)
-                qrcode_left_x = top_left[0]
-                # print(f"qrcode_left_x:{qrcode_left_x}")
-                # print(f"qr_text:{text}")
-                
-
-                QR_shelfcode, QR_layer= text.split("-")
-
-                # ---------------- 图像名称信息 ---------------
-                # 书架号, 层号
-                shelfcode_raw, layer_raw = shelfCode, layer# shelfCode.split("-")
-                layer_raw = "%02d" % int(layer_raw)
-                if qrcode_left_x < 0:
-                    qrcode_left_x = 0
-                # step1 ===> 同架 且 同层  
-                shelf_layer_code = shelfcode_raw + "-" + layer_raw
-                if shelf_layer_code == text:  # 架 + 层 全部对应上
-                    # print("-="*10)
-                    print(f"find shelf_layer_code:{shelf_layer_code} in qrcode text:{text}")
-
-                    if qrcode_left_x >= cv_image_raw.shape[1] / 2:
-                        # 将 二维码下边沿处（在加上二维码的高度处）， 涂上颜色
-                        cv_image_raw = tint_line_side(cv_image_raw, (bottom_left[0],bottom_left[1]+qr_height), (bottom_right[0],bottom_right[1]+qr_height), color_bgr=fill_color, alpha=alpha)
-                        cv_image_raw = tint_line_side(cv_image_raw, top_right, bottom_right, color_bgr=fill_color, alpha=alpha,side="right")
-                # step2 ===> 同架 但 不同层        
-                elif  shelfcode_raw == QR_shelfcode: # 只有架对应上,的上层或下层             
-                    cv_image_raw = tint_line_side(cv_image_raw, top_right, bottom_right, color_bgr=fill_color, alpha=alpha,side="right")
-                    if int(QR_layer)+1 ==  int(layer_raw):
-                        "扫到了同架-->上一层的二维码"
-                        cv_image_raw = tint_line_side(cv_image_raw, bottom_left, bottom_right, color_bgr=fill_color, alpha=alpha,side="above")
-                        
-                    elif int(QR_layer) ==  int(layer_raw)+1:
-                        "扫到了同架-->下一层的二维码"
-                        cv_image_raw = tint_line_side(cv_image_raw, top_left, top_right, color_bgr=fill_color, alpha=alpha,side="below")
-                # step3 ===> 不同架
-                elif  int(shelfcode_raw[-3:])  == int(QR_shelfcode[-3:]) + 1: # 如果二维码为右架
-                    if QR_layer == layer_raw: # 右架 同层
-                        cv_image_raw = tint_line_side(cv_image_raw, top_left, bottom_left, color_bgr=fill_color, alpha=alpha, side="left")
-                        cv_image_raw = tint_line_side(cv_image_raw, (bottom_left[0],bottom_left[1]+qr_height), (bottom_right[0],bottom_right[1]+qr_height), color_bgr=fill_color, alpha=alpha)
+        if is_ceiling_camera_collectdata:
+            results = QR_reser.comprehensive_rec(cv_image_raw)   
+            cv_image_raw = QR_reser.mask_useless_zone(results,shelf_layer_code,cv_image_raw,layer_no, SplitLayer_,yolo_draw_line=False,fill_color=(0,0,0),alpha=1)        
+        # -------------- 机器人拍照的代码 ------------------  begin
+        else:
+            # 识别/定位 二维码
+            to_scan_qrcode = cv2.cvtColor(cv_image_raw, cv2.COLOR_BGR2GRAY)
+            to_scan_qrcode = cv2.adaptiveThreshold(
+                to_scan_qrcode,
+                255,
+                cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+                cv2.THRESH_BINARY,
+                99,
+                2,
+            )
+            decoderesults = zxingcpp.read_barcodes(
+                to_scan_qrcode,
+                formats=zxingcpp.BarcodeFormat.QRCode,
+                try_rotate=True,
+                text_mode=zxingcpp.TextMode.Plain,
+            )
+            if len(decoderesults) != 0:
+                print(f"发现二维码。。。。")
+                for DecodeResult in decoderesults:
+                    qrcode_x = DecodeResult.position.top_left.x
+                    print(qrcode_x)
+                    if qrcode_x < 0:
+                        qrcode_x = 0
+                    if qrcode_x >= cv_image_raw.shape[0] / 2:
+                        print(f"发现二维码。。。。1")
+                        # cv_image_raw[0:1440, qrcode_x:2560] = (0, 0, 0)
+                        cv_image_raw[0:2160, qrcode_x:3840] = (0, 0, 0)
                     else:
-                        cv_image_raw = tint_line_side(cv_image_raw, top_left, bottom_left, color_bgr=fill_color, alpha=alpha,side="left")
-
-
-        
+                        print(f"发现二维码。。。。2")
+                        cv_image_raw[0:2160, 0:qrcode_x] = (0, 0, 0) 
+            
+            
+            
+            
         # ------------- 天花板摄像头方案的代码 --------------- end
         cv_image = cv_image_raw
-        decode_result.append(parallel_decode(cv_image))
+        decode_result.append(parallel_decode(cv_image,shelf_layer_code))
         current_task.update_state(state="PROGRESS", meta={"current": (index + 1)})
     final_result = assemble_result(decode_result)
 
@@ -151,12 +113,22 @@ def main_process(paramsFromRobot):
     # print(final_result)
     # print(total_time)
     # decode_result = DecodeResultVO(bookUids=final_result, layer=layer, shelfCode=shelfCode)
-    params = {
-        "shelfCode": shelfCode,
-        "layer": layer,
-        "bookUids": final_result,
-        "uniqueId": uniqueId,
-    }
+    if is_ceiling_camera_collectdata:
+        params = {
+            "shelfCode": shelfCode,
+            "layer": layer,
+            "bookUids": final_result,
+            "uniqueId": uniqueId,
+            "group": "pd"  # 因为在某些版本上，我并不能收到baseline传过来的该参数，只能暂时写死
+        }
+    else:
+        params = {
+            "shelfCode": shelfCode,
+            "layer": layer,
+            "bookUids": final_result,
+            "uniqueId": uniqueId,
+        }
+
     print(params)
     resp = requests.post(
         f"{global_var.globalVar.get_baseline_url()}{global_var.globalVar.get_upload_result_url()}",
@@ -183,7 +155,7 @@ def assemble_result(decode_result_list):
         return []
 
 
-def parallel_decode(image_to_decode):
+def parallel_decode(image_to_decode,shelf_layer_code):
     # await asyncio.sleep(10)
     image_to_decode = cv2.cvtColor(image_to_decode, cv2.COLOR_BGR2GRAY)
     resultList = []
@@ -221,7 +193,8 @@ def parallel_decode(image_to_decode):
                     BarcodePosition_TopLeft, Angle
                 )
                 resultList.append([BarcodeText, origin_dot_x, origin_dot_y])
-    ImageDecodeResult = sort_result_by_point_x(resultList)
+    # ImageDecodeResult = sort_result_by_point_x(resultList)
+    ImageDecodeResult = sort_result_by_point_x_pro(resultList,shelf_layer_code)
     return ImageDecodeResult
 
 
@@ -245,6 +218,54 @@ def find_origin_dot(point, angle):
     origin_dot_y = int(origin_dot[1])
     return origin_dot_x, origin_dot_y
 
+def sort_result_by_point_x_pro(ResultList, shelf_layer_code): # ResultList:['条码内容'，'条码的x坐标'， '条码的y坐标']
+    """
+    ResultList: [ ['条码内容','条码的x坐标', '条码的y坐标'], ['条码内容','条码的x坐标','条码的y坐标'], ... ]
+    shelf_layer_code: 'wz0902001-04'
+    """
+    print(f"before-ResultList:{ResultList}")
+    ######### 增加根据 架层右侧柱子上的条形码， 将该层架的分割条形码右侧的  书脊条形码过滤掉
+    shelfbound_x_l = [ barcode[1] for barcode in ResultList if barcode[0] == shelf_layer_code]
+    print(f"right-shelfbound_x_l:{shelfbound_x_l}")
+    if len(shelfbound_x_l)>0 :
+        shelfbound_x = shelfbound_x_l[0]
+        ResultList = [barcode for barcode in ResultList if int(barcode[1])<int(shelfbound_x)]
+    ######### 将左侧架层的分割条形码的 左侧 的书脊条形码过滤掉
+    shelf_code, layer_code = shelf_layer_code.split('-')   
+    new_tail = f"{int(shelf_code[-3:]) - 1:03d}"
+    shelf_code = shelf_code[:-3] + new_tail
+    left_shelf_layer_code = shelf_code + "-" + layer_code
+    
+    
+    
+    shelfbound_x_l = [ barcode[1] for barcode in ResultList if barcode[0] == left_shelf_layer_code]
+    # print(f"left_shelf_layer_code:{left_shelf_layer_code}")
+    print(f"left-shelfbound_x_l:{shelfbound_x_l}")
+    if len(shelfbound_x_l)>0 :
+        shelfbound_x = shelfbound_x_l[0]
+        ResultList = [barcode for barcode in ResultList if int(barcode[1])> int(shelfbound_x)]
+    print(f"after-ResultList:{ResultList}")
+    
+    
+    
+    
+    
+    
+    # 坐标X轴集合
+    XList = []
+    # 创建排序结果存储位置
+    SortedList = []
+    # 将所有X轴坐标取出
+    for Result in ResultList:
+        XList.append(Result[1])
+    # 对X轴坐标进行从小到大排序
+    XList.sort()
+    # 通过X轴坐标反向查找对应条码号
+    for i in range(0, len(XList)):
+        for j in range(0, len(XList)):
+            if XList[i] == ResultList[j][1]:
+                SortedList.append(ResultList[j][0])
+    return SortedList
 
 def sort_result_by_point_x(ResultList):
     # 坐标X轴集合

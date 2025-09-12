@@ -30,6 +30,14 @@ redis:
   port: 63790
   database: 10
 global_var:
+  # is_robot: False  # False: 天花板拍照， True: 机器人拍照
+  ceiling_camera:
+      use: True
+      model_path: r'D:\projects\RFID\OCR\seg-server\yolo-seg-ort\test\shelf_best.onnx'
+
+
+
+  
   robot_pic:
     # 机器人拍照的图像大小为3840*2160
     # width: 3840

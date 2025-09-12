@@ -12,6 +12,8 @@ import zxingcpp
 # from sklearn.cluster import DBSCAN
 # from sklearn.linear_model import LinearRegression
 # from ultralytics import YOLO
+
+from app.models_local.yolo_seg_ort import YOLOSeg
 from PIL import Image, ImageDraw
 
 from pyzbar.pyzbar import decode as pybar_decode
@@ -1102,54 +1104,326 @@ class QR_reser:
         if len(results)==0:
             results = QR_reser.zbar_rec(cv_img)
         return results
-
-
-
-
-
-class SplitLayer:
-    def __init__(self, model_path="shelf_best.pt"):
-        self.model = YOLO(model_path).to('cpu')
-        self.model.eval()
-        
-    def read_pil_img(self,img_path):
-        cv_img = np.fromfile(img_path, dtype=np.uint8)
-        cv_img = cv2.imdecode(cv_img, cv2.IMREAD_COLOR)
-
-        rgb_image = cv2.cvtColor(cv_img, cv2.COLOR_BGR2RGB)
-        pil_img = Image.fromarray(rgb_image)
-        return pil_img
     
-    def predict(self, detail_path=None, pil_img=None, isShow=False):
-        if pil_img is None:
-            pil_img = self.read_pil_img(detail_path)
-        draw = ImageDraw.Draw(pil_img)
+    @staticmethod
+    def mask_useless_zone(results,shelfcode,cv_image_raw,layer_no, SplitLayer_,fill_color=(0,0,255),alpha=0.35,yolo_draw_line=True):
+        cv_image_raw_copy = cv_image_raw.copy()
+        if len(results) != 0 :
+            # 利用二维码，将无效区域涂色 的相关设置
+            # fill_color = (255,255,255) # 颜色
+            # alpha = 1 # 0.35  # 透明程度
+            # fill_color = (0,0,255) # 颜色
+            # alpha = 0.35 # 0.35  # 透明程度
+            
+            for result in results:
+                top_left,top_right,bottom_right, bottom_left = result["pos"]
+                
+                text = result["text"]         
+                qr_height = int(np.linalg.norm(np.array(list(top_left)) - np.array(list(bottom_left))))
+                
+                cv2.line(cv_image_raw, tuple(map(int,bottom_left)), tuple(map(int,bottom_right)), (255, 0, 255), 3)
+                cv2.line(cv_image_raw, tuple(map(int,top_right)), tuple(map(int,bottom_right)), (255, 255, 0), 3)
 
-        results = self.model.predict(pil_img)  # predict on an image
-        line_l, _ = self.analyze(results, draw)
-        if line_l is None:
-            print(f"{detail_path} has no boxes")
-            return line_l
-        if isShow:
-            self.show(pil_img)
-        return line_l
+                
+                center_x = int((top_left[0] + bottom_right[0]) / 2)
+                center_y = int((top_left[1] + bottom_right[1]) / 2)
+                
+                
+                print("=="*10)
+                qrcode_left_x = top_left[0]
+                print(f"qrcode_left_x:{qrcode_left_x}")
+                print(f"qr_text:{text}")
+                
 
-    def analyze(self, results, draw):
-        if results[0].masks == None:
-            return None, draw
-        all_mask_polys = [i for i in results[0].masks.xy]  
+                QR_shelfcode, QR_layer= text.split("-")
+
+                # ---------------- 图像名称信息 ---------------
+                # 书架号, 层号
+                shelfcode_raw, layer_raw = shelfcode.split("-")
+        
+                if qrcode_left_x < 0:
+                    qrcode_left_x = 0
+                # step1 ===> 同架 且 同层   
+                if shelfcode == text:  # 架 + 层 全部对应上
+                    print("-="*10)
+                    print(f"find shelfcode:{shelfcode} in qrcode text:{text}")
+
+                    if qrcode_left_x >= cv_image_raw.shape[1] / 2:
+                        # 将 二维码下边沿处（在加上二维码的高度处）， 涂上颜色
+                        cv_image_raw = tint_line_side(cv_image_raw, (bottom_left[0],bottom_left[1]+qr_height), (bottom_right[0],bottom_right[1]+qr_height), color_bgr=fill_color, alpha=alpha)
+                        cv_image_raw = tint_line_side(cv_image_raw, top_right, bottom_right, color_bgr=fill_color, alpha=alpha,side="right")
+                # step2 ===> 同架 但 不同层        
+                elif  shelfcode_raw == QR_shelfcode: # 只有架对应上,的上层或下层             
+                    cv_image_raw = tint_line_side(cv_image_raw, top_right, bottom_right, color_bgr=fill_color, alpha=alpha,side="right")
+                    if int(QR_layer)+1 ==  int(layer_raw):
+                        "扫到了同架-->上一层的二维码"
+                        cv_image_raw = tint_line_side(cv_image_raw, bottom_left, bottom_right, color_bgr=fill_color, alpha=alpha,side="above")
+                        
+                    elif int(QR_layer) ==  int(layer_raw)+1:
+                        "扫到了同架-->下一层的二维码"
+                        cv_image_raw = tint_line_side(cv_image_raw, top_left, top_right, color_bgr=fill_color, alpha=alpha,side="below")
+                # step3 ===> 不同架
+                elif  int(shelfcode_raw[-3:])  == int(QR_shelfcode[-3:]) + 1: # 如果二维码为右架
+                    if QR_layer == layer_raw: # 右架 同层
+                        cv_image_raw = tint_line_side(cv_image_raw, top_left, bottom_left, color_bgr=fill_color, alpha=alpha, side="left")
+                        cv_image_raw = tint_line_side(cv_image_raw, (bottom_left[0],bottom_left[1]+qr_height), (bottom_right[0],bottom_right[1]+qr_height), color_bgr=fill_color, alpha=alpha)
+                    else:
+                        cv_image_raw = tint_line_side(cv_image_raw, top_left, bottom_left, color_bgr=fill_color, alpha=alpha,side="left")
+        # else:
+        if len(results) == 0 or layer_no in ['03','04','05','06']:  # 05,06层的二维码不易扫到:
+            # 如果没有扫到二维码，则进行图像分割，判断是上架还是下架
+            pil_img = Image.fromarray(cv2.cvtColor(cv_image_raw_copy, cv2.COLOR_BGR2RGB))
+            line_l, line_cls_l = SplitLayer_.predict(pil_img=pil_img)
+            
+            line_l_shelf = [line for line,cls in zip(line_l,line_cls_l) if cls == 'shelf']
+            line_l_column = [line for line,cls in zip(line_l,line_cls_l) if cls == 'column']
+            if len(line_l_column) > 0:
+                cv_im_h, cv_im_w = cv_image_raw_copy.shape[:2]
+                for line in line_l_column:
+                    point0, point1 = line
+                    point0_x, point0_y = point0
+                    point1_x, point1_y = point1
+                    if point0_y > point1_y:  # 比较2点的x坐标，确保pt0为左点， pt1为右点
+                        point0, point1 = point1, point0
+                    if point0[0] > cv_im_w//2:
+                        cv_image_raw = tint_line_side(cv_image_raw, point0, point1, color_bgr=fill_color, alpha=alpha,side='right')
+                    else:
+                        cv_image_raw = tint_line_side(cv_image_raw, point0, point1, color_bgr=fill_color, alpha=alpha,side="left")
+                
+                    if yolo_draw_line:
+                        cv2.line(cv_image_raw, tuple(map(int,point0)), tuple(map(int,point1)), (0, 255, 0), 3)
+                
+
+
+            if len(line_l_shelf) > 0:
+                if yolo_draw_line:
+                    for line in line_l_shelf:
+                         cv2.line(cv_image_raw, tuple(map(int,line[0])), tuple(map(int,line[1])), (0, 255, 0), 3)
+
+                line_num = len(line_l_shelf)
+                if line_num == 1 :  # -------------- > 只检测到一条线，就将该线的下方区域 涂色 ***
+                    pt0, pt1 = line_l_shelf[0][0], line_l_shelf[0][1]
+                    if pt0[0] > pt1[0]:  # 比较2点的x坐标，确保pt0为左点， pt1为右点
+                         pt0, pt1 = pt1, pt0
+                    cv_image_raw = tint_line_side(cv_image_raw, pt0, pt1, color_bgr=fill_color, alpha=alpha,side="below")
+                elif line_num == 2:
+                    pt0,  pt1 = line_l_shelf[0][0], line_l_shelf[0][1]
+                    pt0_1, pt1_1 = line_l_shelf[1][0], line_l_shelf[1][1]
+                    line1 = line_length_raw(pt0, pt1)
+                    line2 = line_length_raw(pt0_1, pt1_1)
+                    if abs(line1 - line2) < max(line1, line2) * 0.5: # -------------> 2直线差不多长 ， 就将2条线之外的区域涂色 ***
+                        pt0,  pt1 = line_l_shelf[0][0], line_l_shelf[0][1]
+                        pt0_1, pt1_1 = line_l_shelf[1][0], line_l_shelf[1][1]
+                        
+                        point0_y_center = (pt0[1] + pt1[1]) / 2 
+                        point1_y_center = (pt0_1[1] + pt1_1[1]) / 2
+                        if point0_y_center > point1_y_center:  # 比较2点的y坐标，确保pt0为上点， pt1为下点
+                            pt0, pt0_1 = pt0_1, pt0
+                            pt1, pt1_1 = pt1_1, pt1
+                            
+                            
+                        if pt0[0] > pt1[0]:  # 比较2点的x坐标，确保pt0为左点， pt1为右点
+                            pt0, pt1 = pt1, pt0
+                        cv_image_raw = tint_line_side(cv_image_raw, pt0, pt1, color_bgr=fill_color, alpha=alpha,side="above")
+                        if pt0_1[0] > pt1_1[0]:
+                            pt0_1, pt1_1 = pt1_1, pt0_1
+                        cv_image_raw = tint_line_side(cv_image_raw, pt0_1, pt1_1, color_bgr=fill_color, alpha=alpha,side="below")
+                    
+                    else:  # -------------------- > 2条线长度相差很大， 就将长线下面的区域 涂色 ***
+                        if line1 >= line2:
+                            pt0, pt1 = pt0, pt1                
+                        else:
+                            pt0, pt1 = pt0_1, pt1_1
+                        if pt0[0] > pt1[0]:  # 比较2点的x坐标，确保pt0为左点， pt1为右点
+                            pt0, pt1 = pt1, pt0
+                        cv_image_raw = tint_line_side(cv_image_raw, pt0, pt1, color_bgr=fill_color, alpha=alpha,side="below")
+                elif line_num == 3:
+                    if layer_no in ["03","04","05","06"]:     # -------------> 3条线，就去前2长度的线，将2条线之外的区域涂色 ***                   
+                        line_l_shelf =sorted(line_l_shelf, key=lambda x: line_length_raw(x[0], x[1]))[1:]
+                        pt0,  pt1 = line_l_shelf[0][0], line_l_shelf[0][1]
+                        pt0_1, pt1_1 = line_l_shelf[1][0], line_l_shelf[1][1]
+                        
+                        point0_y_center = (pt0[1] + pt1[1]) / 2 
+                        point1_y_center = (pt0_1[1] + pt1_1[1]) / 2
+                        if point0_y_center > point1_y_center:  # 比较2点的y坐标，确保pt0为上点， pt1为下点
+                            pt0, pt0_1 = pt0_1, pt0
+                            pt1, pt1_1 = pt1_1, pt1
+                            
+                            
+                        if pt0[0] > pt1[0]:  # 比较2点的x坐标，确保pt0为左点， pt1为右点
+                            pt0, pt1 = pt1, pt0
+                        cv_image_raw = tint_line_side(cv_image_raw, pt0, pt1, color_bgr=fill_color, alpha=alpha,side="above")
+                        if pt0_1[0] > pt1_1[0]:
+                            pt0_1, pt1_1 = pt1_1, pt0_1
+                        cv_image_raw = tint_line_side(cv_image_raw, pt0_1, pt1_1, color_bgr=fill_color, alpha=alpha,side="below")
+        return cv_image_raw 
+            
+    
+class SplitLayer:
+    def __init__(self, model_path="shelf_best.pt",classes=['shelf','column']):
+        try:
+            self.classes = classes
+            self.model = YOLOSeg(model_path,
+                                classes=classes,
+                                conf=0.25,
+                                iou=0.7,
+                                imgsz=640,
+                                )
+        except Exception as e:
+            print(f"加载模型时发生错误：{e}")
+            print("请确保您有一个有效的模型文件路径，例如 'shelf_best.pt'")
+            return 
+        
+    def predict(self, img_path='',pil_img=None, is_show=False):
+        if pil_img is not None:
+            image = cv2.cvtColor(np.array(pil_img), cv2.COLOR_RGB2BGR)
+        else:
+            image = cv2.imread(img_path)
+        results = self.model(image)
+        print(f"results: {results}")
+
         line_l = []
-        for mask_poly in enumerate(all_mask_polys):
-            rect = cv2.minAreaRect(mask_poly[-1])    # ((cx,cy), (w,h), angle)
-            box  = cv2.boxPoints(rect)     # 4 个角点
-            box  = np.int0(box)
-            edges = [np.linalg.norm(box[i] - box[(i+1) % 4]) for i in range(4)]
-            longest_edge_idx = np.argmax(edges)
-            p1, p2 = box[longest_edge_idx].tolist(), box[(longest_edge_idx+1) % 4].tolist()
-            draw.line([tuple(p1), tuple(p2)], fill='red', width=3)
-            line = [tuple(p1), tuple(p2)]
-            line_l.append(line)
-        return line_l, draw
+        line_cls = []
+        for result in results:
+            detect_zones = result.masks # [h,w]
+            # detect_classes = result.names
+            detect_class_id = result.boxes[:,-1] # # N, 6 (x1, y1, x2, y2, conf, cls_id)
+            for index in range(detect_zones.shape[0]):
+                detect_zone = detect_zones[index].astype(np.uint8)  # ======> 分割的区域
+                detect_class_name = self.classes[int(detect_class_id[index])]  # ====================> 分割的类别   
+                print(f"---类别--->：{detect_class_name}")
+                contours, _ = cv2.findContours(detect_zone*255,
+                                    cv2.RETR_EXTERNAL,
+                                    cv2.CHAIN_APPROX_SIMPLE)
+                largest = max(contours, key=cv2.contourArea)
+                rect = cv2.minAreaRect(largest)
+                box  = cv2.boxPoints(rect)     # 4 个角点
+                box  = np.int32(box)
+                edges = [np.linalg.norm(box[i] - box[(i+1) % 4]) for i in range(4)]
+                longest_edge_idx = np.argmax(edges)
+                p1, p2 = box[longest_edge_idx].tolist(), box[(longest_edge_idx+1) % 4].tolist()
+                # draw.line([tuple(p1), tuple(p2)], fill='red', width=3)
+                line = [tuple(p1), tuple(p2)]
+                line_l.append(line)  
+                line_cls.append(detect_class_name)
+        if is_show: self.show(image, line_l, line_cls)
+        return line_l, line_cls   
+    
+    def show(self, cv_img, line_l, line_cls):
+        for line, cls in zip(line_l,line_cls):
+            if cls == 'shelf':
+                cv2.line(cv_img, line[0], line[1], (0, 255, 0), 3)
+            elif cls == 'column':
+                cv2.line(cv_img, line[0], line[1], (0, 0, 255), 3)
+
+        window_name ='Image Window'  
+        cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)  # 使用NORMAL标志允许调整窗口大小  
+        cv2.resizeWindow(window_name, 2000, 1080)  # 设置窗口的初始宽度和高度  
+        cv2.imshow(window_name,cv_img)
+        cv2.waitKey(0)
+        cv2.destroyAllWindows()
+        
+
+class SplitLayer_old:
+    def __init__(self, model_path="shelf_best.pt"):
+        try:
+            self.model = YOLOSeg(model_path,
+                                classes=['shelf'],
+                                conf=0.25,
+                                iou=0.7,
+                                imgsz=640,
+                                )
+        except Exception as e:
+            print(f"加载模型时发生错误：{e}")
+            print("请确保您有一个有效的模型文件路径，例如 'shelf_best.pt'")
+            return 
+        
+    def predict(self, img_path='', pil_img=None, is_show=False):
+        if pil_img is not None:
+            # image = pil_img
+            image = cv2.cvtColor(np.array(pil_img), cv2.COLOR_RGB2BGR)
+        else:
+            image = cv2.imread(img_path)
+        results = self.model(image)
+        line_l = []
+        try:
+            for result in results:
+                detect_zones = result.masks # [h,w]
+                for index in range(detect_zones.shape[0]):
+                    detect_zone = detect_zones[index].astype(np.uint8)
+
+                    contours, _ = cv2.findContours(detect_zone*255,
+                                        cv2.RETR_EXTERNAL,
+                                        cv2.CHAIN_APPROX_SIMPLE)
+                    largest = max(contours, key=cv2.contourArea)
+                    rect = cv2.minAreaRect(largest)
+                    box  = cv2.boxPoints(rect)     # 4 个角点
+                    box  = np.int32(box)
+                    edges = [np.linalg.norm(box[i] - box[(i+1) % 4]) for i in range(4)]
+                    longest_edge_idx = np.argmax(edges)
+                    p1, p2 = box[longest_edge_idx].tolist(), box[(longest_edge_idx+1) % 4].tolist()
+                    # draw.line([tuple(p1), tuple(p2)], fill='red', width=3)
+                    line = [tuple(p1), tuple(p2)]
+                    line_l.append(line)  
+        except Exception as e:
+            print(f"处理图像时发生错误：{e}")
+        if is_show: self.show(image, line_l)
+        return line_l   
+    
+    def show(self, cv_img, line_l):
+        for line in line_l:
+            cv2.line(cv_img, line[0], line[1], (255, 0, 0), 3)
+        window_name ='Image Window'  
+        cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)  # 使用NORMAL标志允许调整窗口大小  
+        cv2.resizeWindow(window_name, 2000, 1080)  # 设置窗口的初始宽度和高度  
+        cv2.imshow(window_name,cv_img)
+        cv2.waitKey(0)
+        cv2.destroyAllWindows()
+
+
+# class SplitLayer:
+#     def __init__(self, model_path="shelf_best.pt"):
+#         self.model = YOLO(model_path).to('cpu')
+#         self.model.eval()
+        
+#     def read_pil_img(self,img_path):
+#         cv_img = np.fromfile(img_path, dtype=np.uint8)
+#         cv_img = cv2.imdecode(cv_img, cv2.IMREAD_COLOR)
+
+#         rgb_image = cv2.cvtColor(cv_img, cv2.COLOR_BGR2RGB)
+#         pil_img = Image.fromarray(rgb_image)
+#         return pil_img
+    
+#     def predict(self, detail_path=None, pil_img=None, isShow=False):
+#         if pil_img is None:
+#             pil_img = self.read_pil_img(detail_path)
+#         draw = ImageDraw.Draw(pil_img)
+
+#         results = self.model.predict(pil_img)  # predict on an image
+#         line_l, _ = self.analyze(results, draw)
+#         if line_l is None:
+#             print(f"{detail_path} has no boxes")
+#             return line_l
+#         if isShow:
+#             self.show(pil_img)
+#         return line_l
+
+#     def analyze(self, results, draw):
+#         if results[0].masks == None:
+#             return None, draw
+#         all_mask_polys = [i for i in results[0].masks.xy]  
+#         line_l = []
+#         for mask_poly in enumerate(all_mask_polys):
+#             rect = cv2.minAreaRect(mask_poly[-1])    # ((cx,cy), (w,h), angle)
+#             box  = cv2.boxPoints(rect)     # 4 个角点
+#             box  = np.int0(box)
+#             edges = [np.linalg.norm(box[i] - box[(i+1) % 4]) for i in range(4)]
+#             longest_edge_idx = np.argmax(edges)
+#             p1, p2 = box[longest_edge_idx].tolist(), box[(longest_edge_idx+1) % 4].tolist()
+#             draw.line([tuple(p1), tuple(p2)], fill='red', width=3)
+#             line = [tuple(p1), tuple(p2)]
+#             line_l.append(line)
+#         return line_l, draw
 
 
 def line_length_raw(pt1, pt2):
