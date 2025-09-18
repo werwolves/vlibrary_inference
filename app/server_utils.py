@@ -12,6 +12,7 @@ import zxingcpp
 # from sklearn.cluster import DBSCAN
 # from sklearn.linear_model import LinearRegression
 # from ultralytics import YOLO
+
 from app.models_local.yolo_seg_ort import YOLOSeg
 from PIL import Image, ImageDraw
 

@@ -9,7 +9,7 @@ import zxingcpp
 from celery import current_task
 
 from app import global_var, oss_init
-from app.worker.algorithm_ocr import interface_ocr
+from app.worker.algorithm_ocr import interface_ocr,interface_ocr_vs
 
 # from .celery_app import celery_app
 from app.worker.celery_app import celery_app
@@ -27,6 +27,13 @@ if is_ceiling_camera_collectdata:
 @celery_app.task(acks_late=True)
 def main_process_ocr(paramsFromRobot):
     interface_ocr(paramsFromRobot)
+
+# 视频流相关的方案
+@celery_app.task(acks_late=True)
+def main_process_ocr_vstream(paramsFromRobotvs):
+    interface_ocr_vs(paramsFromRobotvs)
+
+
 
 # 条码识别
 @celery_app.task(acks_late=True)
