@@ -9,6 +9,7 @@ from itertools import islice
 #####################
 import sys
 import pathlib
+import urllib.parse
 __dir__ = pathlib.Path(os.path.abspath(__file__))
 sys.path.append(str(__dir__))
 sys.path.append(str(__dir__.parent.parent.parent))
@@ -1021,6 +1022,7 @@ def pair_bookinfo(
 
 def get_uuid(callno: str) -> list[str]:
     uid_ready_list = []
+    callno = urllib.parse.quote(callno)
     resp = requests.post(
         global_var.globalvar.get_baseline_url()
         + global_var.globalvar.get_select_uid_url()
